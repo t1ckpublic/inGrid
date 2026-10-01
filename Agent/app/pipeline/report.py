@@ -1,0 +1,165 @@
+"""报告生成：findings → html-report-data JSON → HTML（复用 scripts/render_html_report.py）。"""
+from __future__ import annotations
+
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .. import db
+from ..config import DATA_DIR, IMAGES_DIR, SCRIPTS_DIR
+from . import review, rules
+
+_SEV_UP = {"Critical": "HIGH", "High": "HIGH", "Medium": "MEDIUM", "Low": "LOW", "Info": "INFO"}
+
+_SOURCES = [
+    {"label": "Amazon Seller Central — Product Detail Page Rules", "url": "https://sellercentral.amazon.com/gp/help/external/G200390640"},
+    {"label": "FTC — Advertising and Marketing Guides", "url": "https://www.ftc.gov/business-guidance/advertising-marketing"},
+    {"label": "EU General Product Safety Regulation (GPSR)", "url": "https://commission.europa.eu/business-economy-euro/product-safety-and-requirements/product-safety/general-product-safety-regulation_en"},
+    {"label": "中华人民共和国广告法", "url": "http://www.npc.gov.cn/npc/c30834/201811/77b22cd24d714b6f9e8c9a2f9f4f5c6a.shtml"},
+]
+
+
+def _image_hotspots(product: dict) -> dict[str, Any] | None:
+    """对有 OCR 命中违规词的产品图生成热点框（bbox → 百分比）。"""
+    ocr_list = product.get("ocr") or []
+    if not ocr_list:
+        return None
+    folder = IMAGES_DIR / product["id"]
+    if not folder.exists():
+        return None
+    images = sorted(folder.glob("*.png")) + sorted(folder.glob("*.jpg"))
+    if not images:
+        return None
+
+    try:
+        from PIL import Image
+
+        with Image.open(images[0]) as img:
+            width, height = img.size
+    except OSError:
+        return None
+
+    hotspots = []
+    notes = []
+    hid = 0
+    for region in (ocr_list[0].get("regions") or [])[:24]:
+        hits = rules.scan_text(region.get("text", ""), "ocr", lambda: "x")
+        if not hits:
+            continue
+        hid += 1
+        bbox = region.get("bbox") or {}
+        hotspots.append({
+            "id": hid,
+            "label": hits[0]["title"][:40],
+            "x": round(bbox.get("x", 0) / width * 100, 1),
+            "y": round(bbox.get("y", 0) / height * 100, 1),
+            "width": max(round(bbox.get("w", 10) / width * 100, 1), 4.0),
+            "height": max(round(bbox.get("h", 10) / height * 100, 1), 6.0),
+            "style": "solid" if hits[0]["severity"] == "High" else "dashed",
+        })
+        notes.append({
+            "title": f"{hid}｜{hits[0]['title']}",
+            "description": f"图中文字「{region.get('text', '')}」命中规则：{hits[0]['regulation']}。{hits[0]['recommendation']}",
+        })
+        if hid >= 6:
+            break
+
+    if not hotspots:
+        return None
+    return {
+        "path": str(images[0]),
+        "alt": product.get("data", {}).get("name", "产品图"),
+        "hotspots": hotspots,
+        "notes": notes,
+        "action_required": "删除/替换图中违规文字后重新拍摄或修图，再上架。",
+    }
+
+
+def build_report_data(task: dict, products: list[dict], findings: list[dict], settings: dict) -> dict[str, Any]:
+    """按 assets/html-report-data-template.json 结构组装报告数据。"""
+    ocr_used = any(p.get("ocr") for p in products)
+    counts = {"HIGH": 0, "MEDIUM": 0, "LOW": 0, "INFO": 0}
+    for f in findings:
+        key = _SEV_UP.get(f.get("severity"), "INFO")
+        counts[key] += 1
+
+    level = review.overall_level(findings)
+    level_action = {
+        "HIGH": "不建议上架：先处理全部 HIGH 级问题，整改后重新审查。",
+        "MEDIUM": "暂缓上架：处理 MEDIUM 级问题后可重新评估。",
+        "LOW": "可上架但建议优化 LOW/INFO 项，降低被压权重风险。",
+        "PASS": "未发现规则库内风险，可按流程上架。",
+    }[level]
+
+    first = products[0] if products else {}
+    first_data = first.get("data") or {}
+    product_names = {p["id"]: (p.get("data") or {}).get("name", p["id"]) for p in products}
+
+    critical_points = [
+        {"id": i + 1, "title": f["title"], "description": f["description"]}
+        for i, f in enumerate([x for x in findings if x["severity"] in ("Critical", "High")][:3])
+    ]
+
+    issues = [
+        {
+            "location": f"{product_names.get(f.get('productId'), '')} / {f.get('source', '')}",
+            "severity": _SEV_UP.get(f.get("severity"), "INFO"),
+            "problem": f"{f['title']} — {f['description']}",
+            "recommendation": f.get("recommendation", ""),
+        }
+        for f in findings
+    ]
+
+    image_audit = None
+    for p in products:
+        image_audit = _image_hotspots(p)
+        if image_audit:
+            break
+
+    data: dict[str, Any] = {
+        "title": f"{task['id']} 跨境电商合规审查报告",
+        "meta": {
+            "platform": task.get("platform") or ("Exact URL" if task.get("type") == "exact" else "Amazon（默认）"),
+            "market": "美国（默认）",
+            "content_type": "Listing 文案 + 商品图片",
+            "category": "自动识别",
+            "review_time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        },
+        "original_content": {
+            "title": first_data.get("name", ""),
+            "bullets": first_data.get("bullets") or [],
+        },
+        "overall": {
+            "level": level,
+            "summary": (
+                f"本次共审查 {len(products)} 个商品，发现 {len(findings)} 项风险："
+                f"HIGH {counts['HIGH']} / MEDIUM {counts['MEDIUM']} / LOW {counts['LOW']} / INFO {counts['INFO']}。"
+            ),
+            "action": level_action,
+        },
+        "risk_counts": counts,
+        "critical_points": critical_points,
+        "issues": issues,
+        "coverage": review.coverage_statement(settings, ocr_used),
+        "sources": _SOURCES,
+        "footer": "本报告由 Compliance Scanner 自动生成，仅为运营合规提示，不构成法律意见。",
+    }
+    if image_audit:
+        data["image"] = image_audit
+    return data
+
+
+def render_report_html(task_id: str) -> str | None:
+    """渲染任务级 HTML 报告；任务不存在返回 None。"""
+    rec = db.get_record(task_id)
+    if not rec:
+        return None
+    settings = db.get_settings()
+    data = build_report_data(rec["task"], rec["productList"], rec["findingList"], settings)
+
+    if str(SCRIPTS_DIR) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+    import render_html_report as rhr  # noqa: E402 — 动态路径导入
+
+    return rhr.render_html(data, Path(str(DATA_DIR)))

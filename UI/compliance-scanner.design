@@ -1,0 +1,173 @@
+{
+  "data": [
+    {
+      "id": "page-search",
+      "type": "page",
+      "title": "扫描",
+      "version": 1,
+      "createdAt": 1790841600000,
+      "canvasData": {
+        "x": 60,
+        "y": 0,
+        "group": 0,
+        "deviceType": "freeSize",
+        "windowSize": {
+          "width": 1440,
+          "height": 785
+        },
+        "layoutSnapshot": {
+          "version": 1,
+          "contentHeight": 785,
+          "viewportWidth": 1440,
+          "sourceHash": "fnv1a-c143dd8c",
+          "measuredAt": 1790862803656
+        }
+      },
+      "devMetadata": {
+        "htmlSrc": "pages/search.html",
+        "interactions": [
+          {
+            "domId": "nav-scan",
+            "targetPageId": "page-search"
+          },
+          {
+            "domId": "nav-reports",
+            "targetPageId": "page-reports"
+          },
+          {
+            "domId": "nav-settings",
+            "targetPageId": "page-settings"
+          }
+        ]
+      }
+    },
+    {
+      "id": "page-reports",
+      "type": "page",
+      "title": "报告",
+      "version": 1,
+      "createdAt": 1790841601000,
+      "canvasData": {
+        "x": 60,
+        "y": 372,
+        "group": 0,
+        "layoutSnapshot": {
+          "version": 1,
+          "contentHeight": 900,
+          "viewportWidth": 1440,
+          "sourceHash": "fnv1a-f25c284c",
+          "measuredAt": 1790862803656
+        }
+      },
+      "devMetadata": {
+        "htmlSrc": "pages/reports.html",
+        "interactions": [
+          {
+            "domId": "nav-scan",
+            "targetPageId": "page-search"
+          },
+          {
+            "domId": "nav-reports",
+            "targetPageId": "page-reports"
+          },
+          {
+            "domId": "nav-settings",
+            "targetPageId": "page-settings"
+          }
+        ]
+      }
+    },
+    {
+      "id": "page-report-detail",
+      "type": "page",
+      "title": "报告详情",
+      "version": 1,
+      "createdAt": 1790841602000,
+      "canvasData": {
+        "x": 60,
+        "y": 1119,
+        "group": 0,
+        "layoutSnapshot": {
+          "version": 1,
+          "contentHeight": 900,
+          "viewportWidth": 1440,
+          "sourceHash": "fnv1a-49db9384",
+          "measuredAt": 1790862803656
+        }
+      },
+      "devMetadata": {
+        "htmlSrc": "pages/report-detail.html",
+        "interactions": [
+          {
+            "domId": "nav-scan",
+            "targetPageId": "page-search"
+          },
+          {
+            "domId": "nav-reports",
+            "targetPageId": "page-reports"
+          },
+          {
+            "domId": "nav-settings",
+            "targetPageId": "page-settings"
+          },
+          {
+            "domId": "back-reports",
+            "targetPageId": "page-reports"
+          },
+          {
+            "domId": "back-report",
+            "targetPageId": "page-report-detail"
+          }
+        ]
+      }
+    },
+    {
+      "id": "page-settings",
+      "type": "page",
+      "title": "设置",
+      "version": 1,
+      "createdAt": 1790841603000,
+      "canvasData": {
+        "x": 60,
+        "y": 746,
+        "group": 0,
+        "layoutSnapshot": {
+          "version": 1,
+          "contentHeight": 1500,
+          "viewportWidth": 1440,
+          "sourceHash": "fnv1a-e8bdb82d",
+          "measuredAt": 1790862803656
+        }
+      },
+      "devMetadata": {
+        "htmlSrc": "pages/settings.html",
+        "interactions": [
+          {
+            "domId": "nav-scan",
+            "targetPageId": "page-search"
+          },
+          {
+            "domId": "nav-reports",
+            "targetPageId": "page-reports"
+          },
+          {
+            "domId": "nav-settings",
+            "targetPageId": "page-settings"
+          }
+        ]
+      }
+    }
+  ],
+  "config": {
+    "autoLayout": false,
+    "deviceType": "desktop",
+    "designLibrary": {
+      "name": "Nerv",
+      "id": "dl_builtin_nerv",
+      "version": "0",
+      "scope": "built-in-global",
+      "path": "c:\\Users\\Maple\\.trae\\design_libraries\\Nerv",
+      "versionSource": "metadata.json"
+    }
+  }
+}

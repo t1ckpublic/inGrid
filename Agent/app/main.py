@@ -1,0 +1,300 @@
+"""Compliance Scanner Agent — REST API。
+
+OCR（RapidOCR）+ LLM/RAG（references 法规知识库）跨境电商多语种合规审查服务。
+"""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
+
+from . import db, engine
+from .pipeline import llm, ocr, rag, report, review
+
+app = FastAPI(title="Compliance Scanner Agent", version="2.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    engine.mark_interrupted()
+
+
+# ---------------- 请求模型 ----------------
+
+class ExactScanIn(BaseModel):
+    target: str
+
+
+class SearchScanIn(BaseModel):
+    platform: str
+    keyword: str
+
+
+class ReviewIn(BaseModel):
+    text: str
+    platform: str | None = None
+
+
+class TestIn(BaseModel):
+    kind: str = "llm"
+    provider: str | None = None
+    baseUrl: str | None = None
+    endpoint: str | None = None
+    apiKey: str | None = None
+    model: str | None = None
+
+
+# ---------------- 组装辅助 ----------------
+
+def _summary(rec: dict) -> dict:
+    task, products = rec["task"], rec["productList"]
+    return {
+        "id": task["id"], "type": task["type"], "status": task["status"],
+        "target": task.get("target"), "platform": task.get("platform"),
+        "keyword": task.get("keyword"),
+        "createdAt": task.get("createdAt"), "startedAt": task.get("startedAt"),
+        "finishedAt": task.get("finishedAt"), "progress": task.get("progress", 0),
+        "productCount": len(products),
+        "completedCount": task.get("completedProducts", 0),
+        "pendingCount": task.get("pendingProducts", 0),
+        "failedCount": task.get("failedProducts", 0),
+        "findingCount": task.get("findingsCount", 0),
+    }
+
+
+def _detail(rec: dict) -> dict:
+    task, products, findings = rec["task"], rec["productList"], rec["findingList"]
+    stats = {"Critical": 0, "High": 0, "Medium": 0, "Low": 0, "Info": 0}
+    for f in findings:
+        if f.get("severity") in stats:
+            stats[f["severity"]] += 1
+    order = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Info": 4}
+    findings = sorted(findings, key=lambda f: order.get(f.get("severity"), 5))
+    return {
+        "task": task,
+        "summary": _summary(rec),
+        "products": products,
+        "findings": findings,
+        "scanStats": {
+            "completed": task.get("completedProducts", 0),
+            "scanning": sum(1 for p in products if p.get("status") == "scanning"),
+            "pending": task.get("pendingProducts", 0),
+            "failed": task.get("failedProducts", 0),
+        },
+        "findingsStats": stats,
+    }
+
+
+def _get_rec_or_404(task_id: str) -> dict:
+    rec = db.get_record(task_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return rec
+
+
+# ---------------- 健康 ----------------
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "ocr": ocr.ocr_status(),
+        "llm": {"configured": llm.llm_configured(db.get_settings())},
+        "knowledgeBase": rag.knowledge_stats(),
+        "time": int(time.time()),
+    }
+
+
+# ---------------- 扫描任务 ----------------
+
+@app.post("/api/scans/exact", status_code=201)
+def create_exact_scan(body: ExactScanIn) -> dict:
+    if not body.target or not body.target.strip():
+        raise HTTPException(status_code=422, detail="target is required")
+    return engine.create_exact(body.target.strip())
+
+
+@app.post("/api/scans/search", status_code=201)
+def create_search_scan(body: SearchScanIn) -> dict:
+    if not body.keyword or not body.keyword.strip():
+        raise HTTPException(status_code=422, detail="keyword is required")
+    return engine.create_search(body.platform, body.keyword.strip())
+
+
+@app.get("/api/scans")
+def list_scans() -> list[dict]:
+    return [rec["task"] for rec in db.list_records()]
+
+
+@app.get("/api/scans/{task_id}")
+def get_scan(task_id: str) -> dict:
+    return _get_rec_or_404(task_id)["task"]
+
+
+@app.get("/api/scans/{task_id}/status")
+def scan_status(task_id: str) -> dict:
+    rec = _get_rec_or_404(task_id)
+    task, products = rec["task"], rec["productList"]
+    return {
+        "id": task["id"], "type": task["type"], "status": task["status"],
+        "progress": task.get("progress", 0), "currentStage": task.get("currentStage"),
+        "target": task.get("target"), "platform": task.get("platform"),
+        "keyword": task.get("keyword"), "stages": task.get("stages"),
+        "discovery": task.get("discovery"),
+        "counts": {
+            "completed": task.get("completedProducts", 0),
+            "scanning": sum(1 for p in products if p.get("status") == "scanning"),
+            "pending": task.get("pendingProducts", 0),
+            "failed": task.get("failedProducts", 0),
+            "discovered": (task.get("discovery") or {}).get("productsDiscovered", len(products)),
+            "findings": task.get("findingsCount", 0),
+        },
+    }
+
+
+@app.post("/api/scans/{task_id}/stop")
+def stop_scan(task_id: str) -> dict:
+    task = engine.stop(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
+
+
+@app.post("/api/scans/{task_id}/resume")
+def resume_scan(task_id: str) -> dict:
+    task = engine.resume(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
+
+
+@app.delete("/api/scans/{task_id}")
+def delete_scan(task_id: str) -> dict:
+    if not db.delete_record(task_id):
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"ok": True}
+
+
+# ---------------- 报告 ----------------
+
+@app.get("/api/reports")
+def list_reports() -> list[dict]:
+    return [_summary(rec) for rec in db.list_records()]
+
+
+@app.get("/api/reports/{task_id}")
+def report_detail(task_id: str) -> dict:
+    return _detail(_get_rec_or_404(task_id))
+
+
+@app.delete("/api/reports/{task_id}")
+def delete_report(task_id: str) -> dict:
+    if not db.delete_record(task_id):
+        raise HTTPException(status_code=404, detail="Report not found")
+    return {"ok": True}
+
+
+@app.get("/api/reports/{task_id}/html", response_class=HTMLResponse)
+def report_html(task_id: str) -> HTMLResponse:
+    html = report.render_report_html(task_id)
+    if html is None:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return HTMLResponse(
+        content=html,
+        headers={"Content-Disposition": f'attachment; filename="{task_id}-compliance-review.html"'},
+    )
+
+
+# ---------------- 产品 / findings ----------------
+
+@app.get("/api/products/{product_id}")
+def get_product(product_id: str) -> dict:
+    hit = db.find_product(product_id)
+    if not hit:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return hit[0]
+
+
+@app.get("/api/products/{product_id}/ocr")
+def get_product_ocr(product_id: str) -> list[dict]:
+    hit = db.find_product(product_id)
+    if not hit:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return hit[0].get("ocr") or []
+
+
+@app.get("/api/products/{product_id}/findings")
+def get_product_findings(product_id: str) -> list[dict]:
+    return db.product_findings(product_id)
+
+
+@app.get("/api/findings/{finding_id}")
+def get_finding(finding_id: str) -> dict:
+    finding = db.find_finding(finding_id)
+    if not finding:
+        raise HTTPException(status_code=404, detail="Finding not found")
+    return finding
+
+
+# ---------------- 设置 ----------------
+
+@app.get("/api/settings")
+def get_settings() -> dict:
+    return db.get_settings()
+
+
+@app.put("/api/settings")
+def put_settings(settings: dict) -> dict:
+    return db.save_settings(settings)
+
+
+@app.post("/api/settings/test")
+def test_connection(body: TestIn) -> dict:
+    if body.kind == "ocr":
+        started = time.monotonic()
+        status = ocr.ocr_status()
+        return {
+            "ok": status["ok"],
+            "latencyMs": int((time.monotonic() - started) * 1000),
+            "message": status["message"],
+        }
+    if body.kind == "agent":
+        return {"ok": True, "latencyMs": 0, "message": "Agent service online (self-check)"}
+    settings = {
+        "llm": {
+            "provider": body.provider or "OpenAI",
+            "apiKey": body.apiKey or "",
+            "baseUrl": body.baseUrl or "",
+            "model": body.model or "gpt-4o-mini",
+        }
+    }
+    return llm.test_connection(settings)
+
+
+# ---------------- 文本直审 ----------------
+
+@app.post("/api/review")
+def quick_review(body: ReviewIn) -> dict:
+    if not body.text or not body.text.strip():
+        raise HTTPException(status_code=422, detail="text is required")
+    settings = db.get_settings()
+    findings = review.review_text(body.text.strip(), body.platform or "Amazon", settings, lambda: db.uid("FND"))
+    counts = {"Critical": 0, "High": 0, "Medium": 0, "Low": 0, "Info": 0}
+    for f in findings:
+        if f.get("severity") in counts:
+            counts[f["severity"]] += 1
+    return {
+        "overall": {"level": review.overall_level(findings), "counts": counts, "findingCount": len(findings)},
+        "findings": findings,
+        "coverage": review.coverage_statement(settings, ocr_used=False),
+    }

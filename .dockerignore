@@ -1,0 +1,6 @@
+.git/
+.trae/
+_backup/
+**/node_modules/
+**/__pycache__/
+Agent/data/

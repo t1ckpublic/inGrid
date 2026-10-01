@@ -1,0 +1,75 @@
+{
+  "skillProvenance": {
+    "name": "solo-design",
+    "version": "2026.08.06.19.15.08",
+    "version_source": "skill-release-manifest.json"
+  },
+  "designSource": {
+    "operatingMode": "library-bound",
+    "libraryIdentity": {
+      "name": "Nerv",
+      "id": "dl_builtin_nerv",
+      "version": "0",
+      "scope": "built-in-global",
+      "path": "c:\\Users\\Maple\\.trae\\design_libraries\\Nerv",
+      "versionSource": "metadata.json"
+    },
+    "actualTokenNameReference": "colors_and_type.css (prefixless Nerv tokens: --background, --foreground, --card, --card-foreground, --popover, --primary, --primary-foreground, --secondary, --muted, --accent, --destructive, --border, --input, --ring, --sidebar*, --font-sans/serif/mono, --radius, --shadow-*) inlined into every page as <style id=\"theme-vars\">. Light values live in :root; dark values live in .dark; semantic aliases (--color-*) resolve via var(--muted-foreground) so both modes adapt.",
+    "componentPlan": "Dashboard command-center built from Nerv surfaces: app shell with .sidebar (--sidebar / --sidebar-accent active state), .topbar, .content canvas, .card/.stat-card panels, .btn (primary/secondary/ghost/danger), .segmented scan-mode switch, .stage-item live pipeline, .badge severity/state pills, .table reports grid, .finding compliance rails, .thumb CSS placeholder product imagery, .toast feedback, .theme-toggle light/dark switch. All components consume Nerv tokens via var(); no hardcoded hex/rgb in page body markup.",
+    "tokenFidelity": "strict"
+  },
+  "project": {
+    "resolvedLane": "theme_customize",
+    "deviceType": "desktop",
+    "dashboardMode": true,
+    "sourceProjectLaneHeritage": "library_bound",
+    "mutationMode": "theme_customize",
+    "intentProfile": {
+      "surface": "project",
+      "caseFamily": "project_mutation",
+      "outputIntent": "cross-border-ecommerce-multilingual-compliance-scanner",
+      "libraryBound": true,
+      "pageCount": 4
+    },
+    "selectedIntentWorkflowRead": true,
+    "changedDimensions": [
+      "color-surface: light :root palette + dark .dark palette",
+      "light-dark-mode: persistent runtime toggle with localStorage"
+    ],
+    "affectedPageRefreshList": [
+      { "pageId": "page-search", "htmlSrc": "pages/search.html", "headRefreshed": true },
+      { "pageId": "page-reports", "htmlSrc": "pages/reports.html", "headRefreshed": true },
+      { "pageId": "page-report-detail", "htmlSrc": "pages/report-detail.html", "headRefreshed": true },
+      { "pageId": "page-settings", "htmlSrc": "pages/settings.html", "headRefreshed": true }
+    ],
+    "noNewPageAssertion": true,
+    "contextRequirementsLoaded": [
+      { "path": "shared-runtime/runtime-boundaries/lane-runtime-contracts.md", "bodyRead": true },
+      { "path": "shared-runtime/agent-dispatch-runtime/lane-dispatch-index.md", "bodyRead": true },
+      { "path": "shared-runtime/agent-dispatch-runtime/shared-page-rendering-kernel.md", "bodyRead": true },
+      { "path": "delivery-quality/page-rendering-quality-gate.md", "bodyRead": true },
+      { "path": "delivery-quality/design-artifact-validation.md", "bodyRead": true },
+      { "path": "delivery-quality/delivery-evidence-contract.md", "bodyRead": true },
+      { "path": "visual-experience/visual-experience-guidelines.md", "bodyRead": true }
+    ],
+    "contextReadScope": {
+      "workflowFile": "intent-workflows/intent-project-mutation/INTENT_WORKFLOW.md",
+      "readBeforeDispatch": true,
+      "coveredPaths": [
+        "shared-runtime/runtime-boundaries/lane-runtime-contracts.md",
+        "shared-runtime/agent-dispatch-runtime/lane-dispatch-index.md",
+        "shared-runtime/agent-dispatch-runtime/shared-page-rendering-kernel.md",
+        "delivery-quality/page-rendering-quality-gate.md",
+        "delivery-quality/design-artifact-validation.md",
+        "delivery-quality/delivery-evidence-contract.md",
+        "visual-experience/visual-experience-guidelines.md"
+      ]
+    }
+  },
+  "pages": [
+    { "id": "page-search", "title": "Scan", "htmlSrc": "pages/search.html" },
+    { "id": "page-reports", "title": "Reports", "htmlSrc": "pages/reports.html" },
+    { "id": "page-report-detail", "title": "Report Detail", "htmlSrc": "pages/report-detail.html" },
+    { "id": "page-settings", "title": "Settings", "htmlSrc": "pages/settings.html" }
+  ]
+}

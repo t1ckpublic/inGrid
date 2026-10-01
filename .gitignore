@@ -1,0 +1,52 @@
+# ============ 系统 / 编辑器 ============
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+.trae/
+
+# ============ 日志与临时文件 ============
+*.log
+*.tmp
+*.bak
+
+# ============ 密钥与环境变量（LLM_API_KEY 等，绝不入库）============
+.env
+.env.*
+!.env.example
+
+# ============ Python（Agent 后端）============
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ============ 运行时数据（SQLite 库 + 下载的商品图，容器卷内容）============
+Agent/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# ============ Node（备用，当前 UI 为纯静态无构建）============
+node_modules/
+npm-debug.log*
+
+# ============ 本地备份目录 ============
+_backup/
+
+# ============ 本地生成的报告与浏览器验证产物 ============
+.playwright-mcp/
+*-compliance-review.html
+*-original-product-image.jpg
+*-page-check.png
+*-selftest-data.json

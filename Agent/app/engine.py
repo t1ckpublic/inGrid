@@ -1,0 +1,500 @@
+"""后台扫描引擎：exact / search 两种流水线，支持 stop / resume 与并发控制。"""
+from __future__ import annotations
+
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+from . import db
+from .pipeline import demo, fetch, ocr, review
+
+EXACT_STAGES = [
+    "URL validation", "Page discovery", "Product identification", "Product information extraction",
+    "Image extraction", "OCR processing", "Compliance analysis", "Report generation",
+]
+PRODUCT_STAGES = [
+    "Page fetch", "Product extraction", "Text extraction", "Image extraction",
+    "OCR", "Content analysis", "Compliance analysis", "Finding generation",
+]
+
+_lock = threading.Lock()
+_threads: dict[str, threading.Thread] = {}
+_stops: dict[str, threading.Event] = {}
+
+_STAGE_PAUSE = 0.45  # 每个阶段之间的节拍，便于 UI 观察进度
+
+
+def _new_stages() -> list[dict]:
+    return [{"name": n, "status": "pending", "startedAt": None, "finishedAt": None} for n in EXACT_STAGES]
+
+
+def _stopped(stop: threading.Event) -> bool:
+    return stop.is_set()
+
+
+def _pause(stop: threading.Event, seconds: float = _STAGE_PAUSE) -> bool:
+    """节拍等待；期间收到停止信号返回 True。"""
+    return stop.wait(seconds)
+
+
+# ---------------------------------------------------------------- exact
+
+def create_exact(target: str) -> dict:
+    now = db.now_ms()
+    task = {
+        "id": db.uid("SCAN"), "type": "exact", "status": "running",
+        "createdAt": now, "startedAt": now, "finishedAt": None,
+        "target": target, "platform": None, "keyword": None,
+        "currentStage": EXACT_STAGES[0], "progress": 0,
+        "stages": _new_stages(), "discovery": None,
+        "products": [], "findings": [],
+        "scannedProducts": 0, "pendingProducts": 1, "failedProducts": 0,
+        "completedProducts": 0, "findingsCount": 0,
+    }
+    product = {
+        "id": f"PROD-{1000 + int(time.time() * 1000) % 9000}",
+        "url": target, "name": target, "platform": "Exact",
+        "status": "scanning", "progress": 0, "stage": PRODUCT_STAGES[0],
+        "riskLevel": "none", "findingIds": [], "findingCount": 0, "data": {}, "ocr": [],
+    }
+    task["products"] = [product["id"]]
+    db.save_record(task, [product], [])
+    _launch(task["id"], _run_exact)
+    return task
+
+
+def _set_stage(task: dict, index: int, status: str) -> None:
+    stage = task["stages"][index]
+    stage["status"] = status
+    if status == "running":
+        stage["startedAt"] = db.now_ms()
+        task["currentStage"] = stage["name"]
+        task["progress"] = round(index / len(task["stages"]) * 100)
+    elif status in ("completed", "failed"):
+        stage["finishedAt"] = db.now_ms()
+        if status == "completed":
+            task["progress"] = round((index + 1) / len(task["stages"]) * 100)
+
+
+def _run_exact(task_id: str, stop: threading.Event) -> None:
+    rec = db.get_record(task_id)
+    if not rec:
+        return
+    task, product = rec["task"], rec["productList"][0]
+    settings = db.get_settings()
+    # （重）跑前重置：清掉旧 findings，stage 全部回到 pending，保证幂等
+    db.clear_findings(task_id)
+    task["stages"] = _new_stages()
+    task["findings"] = []
+    task["findingsCount"] = 0
+    product["ocr"] = []
+    product["findingIds"] = []
+    product["findingCount"] = 0
+    product["riskLevel"] = "none"
+    product["status"] = "scanning"
+    db.save_task(task)
+    db.save_product(task_id, product)
+    started = 0
+    product_findings: list[dict] = []
+
+    def abort() -> None:
+        task["status"] = "stopped"
+        task["finishedAt"] = db.now_ms()
+        for s in task["stages"]:
+            if s["status"] == "running":
+                s["status"] = "pending"
+        task["currentStage"] = None
+        db.save_task(task)
+        db.save_product(task_id, product)
+
+    try:
+        for i in range(started, len(EXACT_STAGES)):
+            if _stopped(stop):
+                abort()
+                return
+            _set_stage(task, i, "running")
+            product["stage"] = PRODUCT_STAGES[min(i, len(PRODUCT_STAGES) - 1)]
+            product["progress"] = min(96, task["progress"])
+            db.save_task(task)
+            db.save_product(task_id, product)
+
+            name = EXACT_STAGES[i]
+            if name == "URL validation":
+                product["url"] = fetch.validate_url(task["target"])
+                product["name"] = product["url"]
+            elif name == "Page discovery":
+                html = fetch.fetch_page(product["url"], timeout=settings["scanner"]["timeout"] / 1000)
+                rec["_html"] = html  # 仅线程内传递，不落库
+            elif name == "Product identification":
+                extracted = fetch.extract_product(rec.get("_html", ""), product["url"])
+                if not extracted["name"] or extracted["name"] == "Unknown product":
+                    raise fetch.FetchError("Page does not look like a product page")
+                rec["_extracted"] = extracted
+            elif name == "Product information extraction":
+                product["data"] = rec["_extracted"]
+                product["name"] = rec["_extracted"]["name"]
+            elif name == "Image extraction":
+                rec["_images"] = []
+                for idx, url in enumerate(rec["_extracted"].pop("imageUrls", [])[:4]):
+                    blob = fetch.download_image(url)
+                    if blob:
+                        ocr.save_image(product["id"], idx, blob)
+                        rec["_images"].append(blob)
+                product["data"]["images"] = len(rec["_images"])
+            elif name == "OCR processing":
+                product["ocr"] = [
+                    r for idx, blob in enumerate(rec.get("_images", []))
+                    if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}"))
+                ]
+            elif name == "Compliance analysis":
+                product_findings = review.review_product(product, task.get("platform") or "Amazon", settings, lambda: db.uid("FND"))
+                db.add_findings(task_id, product_findings)
+            elif name == "Report generation":
+                pass  # HTML 报告在 GET /api/reports/{id}/html 按需渲染
+
+            _set_stage(task, i, "completed")
+            db.save_task(task)
+            db.save_product(task_id, product)
+            if _pause(stop):
+                abort()
+                return
+
+        task["status"] = "completed"
+        task["finishedAt"] = db.now_ms()
+        task["progress"] = 100
+        task["completedProducts"] = 1
+        task["pendingProducts"] = 0
+        task["scannedProducts"] = 1
+        task["findings"] = [f["id"] for f in product_findings]
+        task["findingsCount"] = len(product_findings)
+        product["status"] = "completed"
+        product["progress"] = 100
+        product["stage"] = "Complete"
+        product["findingIds"] = task["findings"]
+        product["findingCount"] = len(product_findings)
+        product["riskLevel"] = review.risk_of(product_findings)
+        db.save_task(task)
+        db.save_product(task_id, product)
+    except Exception as exc:  # noqa: BLE001 — 任务失败要可见
+        task["status"] = "failed"
+        task["finishedAt"] = db.now_ms()
+        task["error"] = f"{type(exc).__name__}: {exc}"
+        for s in task["stages"]:
+            if s["status"] == "running":
+                s["status"] = "failed"
+        product["status"] = "failed"
+        product["stage"] = PRODUCT_STAGES[min(task["progress"] * len(PRODUCT_STAGES) // 100, len(PRODUCT_STAGES) - 1)]
+        db.save_task(task)
+        db.save_product(task_id, product)
+
+
+# ---------------------------------------------------------------- search
+
+def create_search(platform: str, keyword: str) -> dict:
+    now = db.now_ms()
+    task = {
+        "id": db.uid("SCAN"), "type": "search", "status": "running",
+        "createdAt": now, "startedAt": now, "finishedAt": None,
+        "target": None, "platform": platform, "keyword": keyword,
+        "currentStage": None, "progress": 0, "stages": None,
+        "discovery": {
+            "searchPages": 0, "productsDiscovered": 0, "duplicates": 0,
+            "invalidResults": 0, "currentPage": 0, "discoveryDone": False,
+        },
+        "products": [], "findings": [],
+        "scannedProducts": 0, "pendingProducts": 0, "failedProducts": 0,
+        "completedProducts": 0, "findingsCount": 0,
+    }
+    db.save_record(task, [], [])
+    _launch(task["id"], _run_search)
+    return task
+
+
+def _discover_urls(platform: str, keyword: str, limit: int = 8) -> list[dict]:
+    """真实搜索发现：DuckDuckGo 站内搜索商品页。失败抛异常由调用方降级。"""
+    from ddgs import DDGS  # 延迟导入：可选依赖
+
+    from .config import PLATFORM_DOMAINS
+
+    domain = PLATFORM_DOMAINS.get(platform, "amazon.com")
+    with DDGS() as ddgs:
+        results = list(ddgs.text(f"site:{domain} {keyword}", max_results=limit * 2))
+    out = []
+    for r in results:
+        url = r.get("href") or ""
+        title = (r.get("title") or url)[:160]
+        if url.startswith("http"):
+            out.append({"url": url, "name": title})
+    # 优先商品详情页（/dp/、/itm/、/product/ 等），搜索结果页靠后
+    product_pat = ("/dp/", "/gp/product", "/itm/", "/item/", "/product", "/p/", "-i.", "/pd/")
+    out.sort(key=lambda h: 0 if any(pat in h["url"] for pat in product_pat) else 1)
+    return out[:limit]
+
+
+def _analyze_product(task: dict, product: dict, settings: dict, stop: threading.Event, shared: dict) -> None:
+    """搜索扫描的单商品流水线（真实抓取/OCR/审查；demo 商品跳过抓取）。"""
+    task_id = task["id"]
+    is_demo = product.get("demo", False)
+
+    def advance(pct: int, stage_idx: int) -> bool:
+        product["progress"] = pct
+        product["stage"] = PRODUCT_STAGES[min(stage_idx, len(PRODUCT_STAGES) - 1)]
+        db.save_product(task_id, product)
+        return _stopped(stop)
+
+    try:
+        product["status"] = "scanning"
+        if advance(6, 0):
+            return
+
+        if is_demo:
+            # demo 商品：图片字节不入库（JSON 不可序列化），经 shared 传递或按 bullets 重渲染
+            image_blobs = (shared.get("demoImages") or {}).get(product["id"])
+            if image_blobs is None:
+                lines = [str(x) for x in (product["data"].get("bullets") or [])[:4]] or [product["name"]]
+                image_blobs = [demo.render_text_image(lines)]
+            extracted = product["data"]
+            advance(30, 3)
+        else:
+            html = fetch.fetch_page(product["url"], timeout=settings["scanner"]["timeout"] / 1000)
+            if advance(25, 1):
+                return
+            extracted = fetch.extract_product(html, product["url"])
+            if advance(45, 3):
+                return
+            image_blobs = []
+            for idx, url in enumerate(extracted.pop("imageUrls", [])[:3]):
+                blob = fetch.download_image(url)
+                if blob:
+                    ocr.save_image(product["id"], idx, blob)
+                    image_blobs.append(blob)
+            extracted["images"] = len(image_blobs)
+
+        if _stopped(stop):
+            return
+        product["data"] = extracted
+        product["name"] = extracted.get("name") or product["name"]
+        if is_demo:
+            for idx, blob in enumerate(image_blobs):
+                ocr.save_image(product["id"], idx, blob)
+        advance(60, 4)
+
+        product["ocr"] = [
+            r for idx, blob in enumerate(image_blobs)
+            if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}"))
+        ]
+        if advance(78, 6):
+            return
+        db.save_product(task_id, product)
+
+        findings = review.review_product(product, task.get("platform") or "Amazon", settings, lambda: db.uid("FND"))
+        db.add_findings(task_id, findings)
+        with _lock:
+            shared["findings"].extend(f["id"] for f in findings)
+
+        product["status"] = "completed"
+        product["progress"] = 100
+        product["stage"] = "Complete"
+        product["findingIds"] = [f["id"] for f in findings]
+        product["findingCount"] = len(findings)
+        product["riskLevel"] = review.risk_of(findings)
+        db.save_product(task_id, product)
+    except Exception as exc:  # noqa: BLE001 — 单商品失败不拖垮整个任务
+        product["status"] = "failed"
+        product["error"] = f"{type(exc).__name__}: {exc}"
+        product["progress"] = 100
+        db.save_product(task_id, product)
+
+
+def _run_search(task_id: str, stop: threading.Event) -> None:
+    rec = db.get_record(task_id)
+    if not rec:
+        return
+    task = rec["task"]
+    products = rec["productList"]
+    settings = db.get_settings()
+    shared = {"findings": list(task.get("findings") or [])}
+
+    def abort() -> None:
+        task["status"] = "stopped"
+        task["finishedAt"] = db.now_ms()
+        for p in db.get_record(task_id)["productList"]:
+            if p["status"] == "scanning":
+                p["status"] = "pending"
+                p["stage"] = "Pending"
+                db.save_product(task_id, p)
+        db.save_task(task)
+
+    # ---- 1) 发现阶段（已完成则跳过，支持 resume） ----
+    discovery = task["discovery"]
+    if not discovery.get("discoveryDone"):
+        try:
+            hits = [] if _stopped(stop) else _discover_urls(task["platform"], task["keyword"])
+            if not hits:
+                raise RuntimeError("no results")
+            discovery["searchPages"] = max(1, len(hits) // 10 + 1)
+            discovery["currentPage"] = discovery["searchPages"]
+            discovery["productsDiscovered"] = len(hits)
+            for i, hit in enumerate(hits):
+                products.append({
+                    "id": f"PROD-{1000 + i}-{task_id[-4:]}",
+                    "url": hit["url"], "name": hit["name"], "platform": task["platform"],
+                    "status": "pending", "progress": 0, "stage": "Pending",
+                    "riskLevel": "none", "findingIds": [], "findingCount": 0, "data": {}, "ocr": [],
+                })
+        except Exception:  # noqa: BLE001 — 发现失败走 demo 目录
+            demo_products = demo.build_demo_products(task["platform"], task["keyword"])
+            discovery["demoFallback"] = True
+            discovery["searchPages"] = 1
+            discovery["currentPage"] = 1
+            discovery["productsDiscovered"] = len(demo_products)
+            shared["demoImages"] = {}
+            for i, pdata in enumerate(demo_products):
+                image_bytes = pdata.pop("imageBytes", [])  # bytes 不入库
+                prod_id = f"PROD-{2000 + i}-{task_id[-4:]}"
+                shared["demoImages"][prod_id] = image_bytes
+                products.append({
+                    "id": prod_id,
+                    "url": f"demo://catalog/{task['platform'].lower()}/{i}",
+                    "name": pdata["name"], "platform": task["platform"],
+                    "status": "pending", "progress": 0, "stage": "Pending",
+                    "riskLevel": "none", "findingIds": [], "findingCount": 0,
+                    "data": pdata, "ocr": [], "demo": True,
+                })
+        discovery["discoveryDone"] = True
+        task["products"] = [p["id"] for p in products]
+        db.save_task(task)
+        db.save_record(task, products, [])
+        if _pause(stop):
+            abort()
+            return
+
+    # ---- 2) 扫描阶段：并发分析 ----
+    pending = [p for p in products if p["status"] in ("pending", "scanning")]
+    workers = max(1, int(settings.get("scanner", {}).get("concurrentTasks") or 4))
+
+    def track_progress() -> None:
+        while not stop.wait(0.5):
+            _refresh_search_progress(task_id, shared)
+
+    watcher = threading.Thread(target=track_progress, daemon=True)
+    watcher.start()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_analyze_product, task, p, settings, stop, shared) for p in pending]
+        for f in futures:
+            f.result()
+    stop.wait(0.6)  # 让 watcher 收尾
+    _refresh_search_progress(task_id, shared)
+
+    if _stopped(stop):
+        abort()
+        return
+
+    # ---- 3) 收尾 ----
+    rec = db.get_record(task_id)
+    task = rec["task"]
+    products = rec["productList"]
+    task["status"] = "completed"
+    task["finishedAt"] = db.now_ms()
+    task["progress"] = 100
+    task["findings"] = shared["findings"]
+    task["findingsCount"] = len(shared["findings"])
+    _apply_counts(task, products)
+    db.save_task(task)
+
+
+def _apply_counts(task: dict, products: list[dict]) -> None:
+    completed = sum(1 for p in products if p["status"] == "completed")
+    scanning = sum(1 for p in products if p["status"] == "scanning")
+    pending = sum(1 for p in products if p["status"] == "pending")
+    failed = sum(1 for p in products if p["status"] == "failed")
+    task["completedProducts"] = completed
+    task["pendingProducts"] = pending
+    task["failedProducts"] = failed
+    task["scannedProducts"] = completed + scanning + failed
+
+
+def _refresh_search_progress(task_id: str, shared: dict) -> None:
+    rec = db.get_record(task_id)
+    if not rec:
+        return
+    task, products = rec["task"], rec["productList"]
+    _apply_counts(task, products)
+    total = max(len(products), 1)
+    scan_pct = (task["completedProducts"] + task["failedProducts"]) / total
+    task["progress"] = round((0.3 + scan_pct * 0.7) * 100)
+    task["findingsCount"] = len(shared["findings"])
+    db.save_task(task)
+
+
+# ---------------------------------------------------------------- 生命周期
+
+def _launch(task_id: str, runner) -> None:
+    stop = threading.Event()
+    thread = threading.Thread(target=runner, args=(task_id, stop), daemon=True, name=f"scan-{task_id}")
+    with _lock:
+        _stops[task_id] = stop
+        _threads[task_id] = thread
+    thread.start()
+
+
+def stop(task_id: str) -> dict | None:
+    rec = db.get_record(task_id)
+    if not rec:
+        return None
+    with _lock:
+        event = _stops.get(task_id)
+    if event:
+        event.set()
+    else:
+        # 没有存活线程（如服务重启后）：直接落库为 stopped
+        task = rec["task"]
+        if task["status"] == "running":
+            task["status"] = "stopped"
+            task["finishedAt"] = db.now_ms()
+            for p in rec["productList"]:
+                if p["status"] == "scanning":
+                    p["status"] = "pending"
+                    db.save_product(task_id, p)
+            db.save_task(task)
+    return db.get_record(task_id)["task"]
+
+
+def resume(task_id: str) -> dict | None:
+    rec = db.get_record(task_id)
+    if not rec:
+        return None
+    task = rec["task"]
+    if task["status"] != "stopped":
+        return task
+    task["status"] = "running"
+    task["finishedAt"] = None
+    if task["type"] == "exact":
+        for s in task["stages"] or []:
+            if s["status"] == "failed":
+                s["status"] = "pending"
+        db.save_task(task)
+        _launch(task_id, _run_exact)
+    else:
+        db.save_task(task)
+        _launch(task_id, _run_search)
+    return task
+
+
+def mark_interrupted() -> int:
+    """服务启动时调用：上次进程遗留的 running 任务标记为 stopped（可 resume）。"""
+    count = 0
+    for rec in db.list_records():
+        task = rec["task"]
+        if task["status"] == "running":
+            task["status"] = "stopped"
+            task["finishedAt"] = db.now_ms()
+            task["error"] = "Interrupted: service restarted"
+            for p in rec["productList"]:
+                if p["status"] == "scanning":
+                    p["status"] = "pending"
+                    db.save_product(task["id"], p)
+            db.save_task(task)
+            count += 1
+    return count
