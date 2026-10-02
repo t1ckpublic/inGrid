@@ -108,12 +108,54 @@ def _to_array(img: Image.Image):
     return np.array(img)
 
 
-def save_image(product_id: str, index: int, image_bytes: bytes, suffix: str = ".png"):
-    """把下载/生成的图片落盘，供报告内嵌原图热点框使用。"""
+def sniff_image_suffix(blob: bytes) -> str:
+    """按魔数识别真实图片格式后缀。"""
+    if blob[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if blob[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if blob[:4] == b"RIFF" and blob[8:12] == b"WEBP":
+        return ".webp"
+    if blob[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    return ".png"
+
+
+def is_image_bytes(blob: bytes) -> bool:
+    """校验字节流确实是可解码图片（过滤伪装成图片的错误页/HTML）。"""
+    try:
+        with Image.open(io.BytesIO(blob)) as img:
+            img.verify()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def image_dimensions(blob: bytes) -> tuple[int, int] | None:
+    """返回图片 (宽, 高)；不可解码返回 None。"""
+    try:
+        with Image.open(io.BytesIO(blob)) as img:
+            return img.size
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def passes_ocr_prefilter(blob: bytes, min_w: int = 250, min_h: int = 150) -> bool:
+    """OCR 前过滤：剔除尺寸过小的图标/按钮图，仅保留可能含商品介绍文字的图。"""
+    dims = image_dimensions(blob)
+    if dims is None:
+        return False
+    w, h = dims
+    return w >= min_w and h >= min_h
+
+
+def save_image(product_id: str, index: int, image_bytes: bytes):
+    """把下载/生成的图片落盘（按真实格式定后缀），供报告内嵌与 API 展示。返回文件名。"""
     from ..config import IMAGES_DIR
 
     folder = IMAGES_DIR / product_id
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{index}{suffix}"
+    filename = f"{index}{sniff_image_suffix(image_bytes)}"
+    path = folder / filename
     path.write_bytes(image_bytes)
-    return path
+    return filename

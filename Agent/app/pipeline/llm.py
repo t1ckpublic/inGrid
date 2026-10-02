@@ -86,6 +86,127 @@ def _extract_json(text: str) -> dict | None:
         return None
 
 
+# ---------------- 敏感词 AI 复核（判决规则引擎的候选命中） ----------------
+
+_ADJUDICATE_SYSTEM = (
+    "你是跨境电商合规复核专家。规则引擎对电商文案做了敏感词初筛，"
+    "但敏感词命中不等于违规。你的任务是结合上下文逐条判决每个候选命中是否真的违规。\n"
+    "判决原则：\n"
+    "1. 来源判断：命中词若来自网页模板/导航/页脚/平台客服文案（如亚马逊产品支持说明、"
+    "   Amazon Export Sales 条款），而非商品本身内容 → not_violation。\n"
+    "2. 商家合理性：命中词与商品自有品牌/制造商一致时（如 Samsung 官方店销售 Galaxy 手机、"
+    "   Apple 官方店销售 AirPods），属正当品牌使用 → not_violation；"
+    "   仅当借用他人品牌引流（兼容/同款/仿品暗示）时才判 violation。\n"
+    "3. 语境判断：同一词在不同语境风险不同（如 Apple 水果 vs 苹果公司、"
+    "   'cure' 在 'color cure 固色工艺' 中并非医疗声称）。\n"
+    "4. 拿不准时判 uncertain，不要放行也不要误杀。\n"
+    "只输出 JSON：{\"reviews\":[{\"id\":\"候选id\",\"verdict\":\"violation|not_violation|uncertain\","
+    "\"severity\":\"HIGH|MEDIUM|LOW|INFO\",\"reason\":\"判决理由（中文，说明来源与语境）\","
+    "\"description\":\"若违规：结合上下文的具体问题说明（中文）\","
+    "\"recommendation\":\"若违规：具体整改建议（中文）\"}]}"
+)
+
+
+def adjudicate_findings(
+    texts: dict[str, str],
+    findings: list[dict],
+    product_name: str,
+    brand: str,
+    platform: str,
+    settings: dict,
+) -> dict[str, dict] | None:
+    """LLM 逐条复核规则命中，返回 {finding_id: verdict}；未配置/失败返回 None。"""
+    if not llm_configured(settings) or not findings:
+        return None
+
+    joined = "\n\n".join(f"【{src}】\n{txt[:1200]}" for src, txt in texts.items() if txt and txt.strip())
+    candidates = [
+        {
+            "id": f["id"],
+            "命中词": f.get("match") or f["title"],
+            "类别": f.get("category"),
+            "来源字段": f.get("source"),
+            "原文片段": f.get("evidence", "")[:240],
+        }
+        for f in findings[:40]
+    ]
+    chunks = rag.retrieve((product_name or "") + " " + " ".join(texts.keys()), k=4)
+    knowledge = "\n\n".join(f"[{c['source']} · {c['heading']}]\n{c['text'][:600]}" for c in chunks)
+
+    messages = [
+        {"role": "system", "content": _ADJUDICATE_SYSTEM + (f"\n\n【法规知识片段】\n{knowledge}" if knowledge else "")},
+        {"role": "user", "content": (
+            f"目标平台：{platform or 'Amazon'}\n商品品牌：{brand or '未知'}\n商品标题：{product_name or '未知'}\n\n"
+            f"【被审查文本（按来源字段）】\n{joined[:4500]}\n\n"
+            f"【候选命中】\n{json.dumps(candidates, ensure_ascii=False, indent=1)}"
+        )},
+    ]
+    try:
+        raw = chat(messages, settings)
+    except (httpx.HTTPError, KeyError, json.JSONDecodeError):
+        return None
+
+    parsed = _extract_json(raw)
+    if not parsed or not isinstance(parsed.get("reviews"), list):
+        return None
+    out: dict[str, dict] = {}
+    for item in parsed["reviews"]:
+        if isinstance(item, dict) and item.get("id") and item.get("verdict") in ("violation", "not_violation", "uncertain"):
+            out[str(item["id"])] = item
+    return out or None
+
+
+# ---------------- AI 合规改写 ----------------
+
+_REWRITE_SYSTEM = (
+    "你是跨境电商 listing 合规改写作业。根据审查发现的问题，把原始文案改写为合规版本，"
+    "保留卖点与参数，删除或替换全部违规表述（绝对化用语、医疗声称、他人品牌词、"
+    "促销价格、联系方式、评论引导等）。多语种文案保持原语种。"
+    "只输出 JSON：{\"title\":\"合规标题\",\"bullets\":[\"合规五点1\",\"合规五点2\"],"
+    "\"description\":\"合规产品描述\",\"notes\":[\"每处关键修改的说明（中文）\"]}"
+)
+
+
+def rewrite_listing(data: dict, findings: list[dict], platform: str, settings: dict) -> dict | None:
+    """LLM 生成合规改写版本；未配置/失败返回 None。"""
+    if not llm_configured(settings):
+        return None
+    original = {
+        "title": data.get("name", ""),
+        "bullets": data.get("bullets") or [],
+        "description": (data.get("description") or "")[:1500],
+    }
+    if not (original["title"] or original["bullets"] or original["description"]):
+        return None
+    problems = [
+        {"问题": f["title"], "原文片段": (f.get("evidence") or "")[:160], "建议": (f.get("recommendation") or "")[:160]}
+        for f in findings[:20]
+    ]
+    chunks = rag.retrieve(str(original["title"]), k=4)
+    knowledge = "\n\n".join(f"[{c['source']} · {c['heading']}]\n{c['text'][:600]}" for c in chunks)
+    messages = [
+        {"role": "system", "content": _REWRITE_SYSTEM + (f"\n\n【法规知识片段】\n{knowledge}" if knowledge else "")},
+        {"role": "user", "content": (
+            f"目标平台：{platform or 'Amazon'}\n\n【原始文案】\n{json.dumps(original, ensure_ascii=False, indent=1)}\n\n"
+            f"【审查发现的问题】\n{json.dumps(problems, ensure_ascii=False, indent=1)}"
+        )},
+    ]
+    try:
+        raw = chat(messages, settings)
+    except (httpx.HTTPError, KeyError, json.JSONDecodeError):
+        return None
+    parsed = _extract_json(raw)
+    if not parsed:
+        return None
+    bullets = parsed.get("bullets")
+    return {
+        "title": str(parsed.get("title") or ""),
+        "bullets": [str(x) for x in bullets[:8]] if isinstance(bullets, list) else [],
+        "description": str(parsed.get("description") or ""),
+        "notes": [str(x) for x in (parsed.get("notes") or [])[:10]] if isinstance(parsed.get("notes"), list) else [],
+    }
+
+
 def llm_review(texts: dict[str, str], platform: str, settings: dict, make_id) -> list[dict[str, Any]]:
     """RAG 检索 + LLM 审查，返回 findings；失败时返回空列表（调用方回退规则引擎）。"""
     if not llm_configured(settings):

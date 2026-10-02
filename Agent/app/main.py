@@ -9,10 +9,11 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from . import db, engine
+from .config import IMAGES_DIR
 from .pipeline import llm, ocr, rag, report, review
 
 app = FastAPI(title="Compliance Scanner Agent", version="2.0.0")
@@ -236,6 +237,21 @@ def get_product_ocr(product_id: str) -> list[dict]:
 @app.get("/api/products/{product_id}/findings")
 def get_product_findings(product_id: str) -> list[dict]:
     return db.product_findings(product_id)
+
+
+@app.get("/api/products/{product_id}/images/{filename}")
+def get_product_image(product_id: str, filename: str) -> FileResponse:
+    """返回扫描时下载/生成的商品图。"""
+    import re
+
+    if not re.fullmatch(r"[\w.\-]+\.(png|jpg|jpeg|webp|gif)", filename, re.I):
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    if not db.find_product(product_id):
+        raise HTTPException(status_code=404, detail="Product not found")
+    path = IMAGES_DIR / product_id / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Image not found")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.get("/api/findings/{finding_id}")

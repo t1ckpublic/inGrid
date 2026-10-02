@@ -1110,76 +1110,76 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
       <div class="brand">
         <div class="brand-mark">CS</div>
         <div class="brand-copy">
-          <strong>Compliance Scanner</strong>
-          <span>Cross-border Ecommerce</span>
+          <strong data-i18n="Compliance Scanner">Compliance Scanner</strong>
+          <span data-i18n="Cross-border Ecommerce">Cross-border Ecommerce</span>
         </div>
       </div>
       <nav class="nav">
-        <span class="nav-section">Operations</span>
-        <a class="nav-link" href="search.html" data-nav-key="search" data-dom-id="nav-scan"><i class="ic" data-lucide="scan-search"></i> Scan</a>
-        <a class="nav-link" href="reports.html" data-nav-key="reports" data-dom-id="nav-reports"><i class="ic" data-lucide="file-text"></i> Reports</a>
-        <span class="nav-section">System</span>
-        <a class="nav-link" href="settings.html" data-nav-key="settings" data-dom-id="nav-settings"><i class="ic" data-lucide="settings"></i> Settings</a>
+        <span class="nav-section" data-i18n="Operations">Operations</span>
+        <a class="nav-link" href="search.html" data-nav-key="search" data-dom-id="nav-scan"><i class="ic" data-lucide="scan-search"></i> <span data-i18n="Scan">Scan</span></a>
+        <a class="nav-link" href="reports.html" data-nav-key="reports" data-dom-id="nav-reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <span class="nav-section" data-i18n="System">System</span>
+        <a class="nav-link" href="settings.html" data-nav-key="settings" data-dom-id="nav-settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
       </nav>
       <div class="sidebar-foot">
-        <span class="meta">Engine Status</span>
-        <div class="sys-row"><span>Agent API</span><span class="live-dot ok"></span></div>
-        <div class="sys-row"><span>Storage</span><span>SQLite</span></div>
-        <div class="sys-row"><span>Provider</span><span>Nerv</span></div>
+        <span class="meta" data-i18n="Engine Status">Engine Status</span>
+        <div class="sys-row"><span data-i18n="Agent API">Agent API</span><span class="live-dot ok"></span></div>
+        <div class="sys-row"><span data-i18n="Storage">Storage</span><span>SQLite</span></div>
+        <div class="sys-row"><span data-i18n="Provider">Provider</span><span>Nerv</span></div>
       </div>
     </aside>
     <main class="main">
       <header class="topbar">
         <div class="topbar-title">
-          <h1>Scan</h1>
-          <span>Launch and monitor compliance scans</span>
+          <h1 data-i18n="Scan">Scan</h1>
+          <span data-i18n="Launch and monitor compliance scans">Launch and monitor compliance scans</span>
         </div>
         <div class="topbar-actions">
-          <a class="btn btn-ghost" href="reports.html"><i class="ic" data-lucide="file-text"></i> Reports</a>
+          <a class="btn btn-ghost" href="reports.html"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
         </div>
       </header>
       <div class="content">
         <div class="card" id="launcher">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">New Scan</span>
-              <span class="section-title">Launch a compliance scan</span>
-              <span class="subtitle">Exact scans analyze a single product URL. Search scans crawl a marketplace keyword across multiple pages.</span>
+              <span class="meta" data-i18n="New Scan">New Scan</span>
+              <span class="section-title" data-i18n="Launch a compliance scan">Launch a compliance scan</span>
+              <span class="subtitle" data-i18n="Exact scans analyze a single product URL. Search scans crawl a marketplace keyword across multiple pages.">Exact scans analyze a single product URL. Search scans crawl a marketplace keyword across multiple pages.</span>
             </div>
-            <span class="badge badge-primary"><span class="dot"></span>Live</span>
+            <span class="badge badge-primary"><span class="dot"></span><span data-i18n="Live">Live</span></span>
           </div>
           <hr class="hr">
           <div class="segmented" id="mode-switch" role="tablist">
-            <button type="button" class="active" data-mode="exact"><i class="ic" data-lucide="link-2"></i> Exact Scan</button>
-            <button type="button" data-mode="search"><i class="ic" data-lucide="search"></i> Search Scan</button>
+            <button type="button" class="active" data-mode="exact"><i class="ic" data-lucide="link-2"></i> <span data-i18n="Exact Scan">Exact Scan</span></button>
+            <button type="button" data-mode="search"><i class="ic" data-lucide="search"></i> <span data-i18n="Search Scan">Search Scan</span></button>
           </div>
           <hr class="hr">
           <form id="form-exact" class="stack">
             <div class="field">
-              <label class="label" for="exact-url">Product URL <span class="req">*</span></label>
+              <label class="label" for="exact-url"><span data-i18n="Product URL">Product URL</span> <span class="req">*</span></label>
               <input class="input mono" id="exact-url" type="text" placeholder="https://amazon.example/dp/B0XXXXXXX" autocomplete="off">
-              <span class="hint">Runs the 8-stage pipeline: URL validation &rarr; page discovery &rarr; product identification &rarr; extraction &rarr; OCR &rarr; compliance analysis &rarr; report. Built-in demo page: <b>http://ui/demo/product.html</b></span>
+              <span class="hint">Runs the 8-stage pipeline: URL validation &rarr; page discovery &rarr; product identification &rarr; extraction &rarr; OCR &rarr; AI compliance analysis &rarr; report. Built-in demo page: <b>http://ui/demo/product.html</b></span>
             </div>
             <div>
-              <button type="submit" class="btn btn-primary"><i class="ic" data-lucide="scan-search"></i> Start Exact Scan</button>
+              <button type="submit" class="btn btn-primary"><i class="ic" data-lucide="scan-search"></i> <span data-i18n="Start Exact Scan">Start Exact Scan</span></button>
             </div>
           </form>
           <form id="form-search" class="stack hidden">
             <div class="form-grid">
               <div class="field">
-                <label class="label" for="search-platform">Platform</label>
+                <label class="label" for="search-platform" data-i18n="Platform">Platform</label>
                 <select class="select" id="search-platform"></select>
               </div>
               <div class="field">
-                <label class="label" for="search-keyword">Keyword <span class="req">*</span></label>
+                <label class="label" for="search-keyword"><span data-i18n="Keyword">Keyword</span> <span class="req">*</span></label>
                 <input class="input" id="search-keyword" type="text" placeholder="e.g. wireless earbuds" autocomplete="off">
               </div>
             </div>
             <div class="field">
-              <span class="hint">Discovers products across multiple search pages, then analyzes each listing for compliance findings.</span>
+              <span class="hint" data-i18n="Discovers products across multiple search pages, then analyzes each listing for compliance findings.">Discovers products across multiple search pages, then analyzes each listing for compliance findings.</span>
             </div>
             <div>
-              <button type="submit" class="btn btn-primary"><i class="ic" data-lucide="radar"></i> Start Search Scan</button>
+              <button type="submit" class="btn btn-primary"><i class="ic" data-lucide="radar"></i> <span data-i18n="Start Search Scan">Start Search Scan</span></button>
             </div>
           </form>
         </div>
@@ -1223,6 +1223,7 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
   <script src="../services/productService.js"></script>
   <script src="../services/reportService.js"></script>
   <script src="../services/settingsService.js"></script>
+  <script src="../js/i18n.js"></script>
   <script src="../js/common.js"></script>
   <script src="../js/search.js"></script>
   <script>lucide.createIcons();</script>

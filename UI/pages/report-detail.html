@@ -1110,33 +1110,33 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
       <div class="brand">
         <div class="brand-mark">CS</div>
         <div class="brand-copy">
-          <strong>Compliance Scanner</strong>
-          <span>Cross-border Ecommerce</span>
+          <strong data-i18n="Compliance Scanner">Compliance Scanner</strong>
+          <span data-i18n="Cross-border Ecommerce">Cross-border Ecommerce</span>
         </div>
       </div>
       <nav class="nav">
-        <span class="nav-section">Operations</span>
-        <a class="nav-link" href="search.html" data-nav-key="search" data-dom-id="nav-scan"><i class="ic" data-lucide="scan-search"></i> Scan</a>
-        <a class="nav-link" href="reports.html" data-nav-key="reports" data-dom-id="nav-reports"><i class="ic" data-lucide="file-text"></i> Reports</a>
-        <span class="nav-section">System</span>
-        <a class="nav-link" href="settings.html" data-nav-key="settings" data-dom-id="nav-settings"><i class="ic" data-lucide="settings"></i> Settings</a>
+        <span class="nav-section" data-i18n="Operations">Operations</span>
+        <a class="nav-link" href="search.html" data-nav-key="search" data-dom-id="nav-scan"><i class="ic" data-lucide="scan-search"></i> <span data-i18n="Scan">Scan</span></a>
+        <a class="nav-link" href="reports.html" data-nav-key="reports" data-dom-id="nav-reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <span class="nav-section" data-i18n="System">System</span>
+        <a class="nav-link" href="settings.html" data-nav-key="settings" data-dom-id="nav-settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
       </nav>
       <div class="sidebar-foot">
-        <span class="meta">Engine Status</span>
-        <div class="sys-row"><span>Agent API</span><span class="live-dot ok"></span></div>
-        <div class="sys-row"><span>Storage</span><span>SQLite</span></div>
-        <div class="sys-row"><span>Provider</span><span>Nerv</span></div>
+        <span class="meta" data-i18n="Engine Status">Engine Status</span>
+        <div class="sys-row"><span data-i18n="Agent API">Agent API</span><span class="live-dot ok"></span></div>
+        <div class="sys-row"><span data-i18n="Storage">Storage</span><span>SQLite</span></div>
+        <div class="sys-row"><span data-i18n="Provider">Provider</span><span>Nerv</span></div>
       </div>
     </aside>
     <main class="main">
       <header class="topbar">
         <div class="topbar-title">
-          <h1>Report Detail</h1>
-          <span>Scan results, OCR and compliance findings</span>
+          <h1 data-i18n="Report Detail">Report Detail</h1>
+          <span data-i18n="Scan results, OCR and compliance findings">Scan results, OCR and compliance findings</span>
         </div>
         <div class="topbar-actions">
-          <a class="btn btn-secondary hidden" id="html-report" href="#" target="_blank" rel="noopener"><i class="ic" data-lucide="file-down"></i> HTML Report</a>
-          <button type="button" class="btn btn-ghost" id="back-reports" data-dom-id="back-reports"><i class="ic" data-lucide="arrow-left"></i> Reports</button>
+          <a class="btn btn-secondary hidden" id="html-report" href="#" target="_blank" rel="noopener"><i class="ic" data-lucide="file-down"></i> <span data-i18n="HTML Report">HTML Report</span></a>
+          <button type="button" class="btn btn-ghost" id="back-reports" data-dom-id="back-reports"><i class="ic" data-lucide="arrow-left"></i> <span data-i18n="Reports">Reports</span></button>
         </div>
       </header>
       <div class="content">
@@ -1148,7 +1148,7 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
                 <span class="meta">Product Detail</span>
                 <span class="section-title">Product inspection</span>
               </div>
-              <button type="button" class="btn btn-ghost" id="back-report" data-dom-id="back-report"><i class="ic" data-lucide="arrow-left"></i> Back to report</button>
+              <button type="button" class="btn btn-ghost" id="back-report" data-dom-id="back-report"><i class="ic" data-lucide="arrow-left"></i> <span data-i18n="Back to report">Back to report</span></button>
             </div>
           </div>
           <div id="product-body"></div>
@@ -1162,6 +1162,7 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
   <script src="../services/productService.js"></script>
   <script src="../services/reportService.js"></script>
   <script src="../services/settingsService.js"></script>
+  <script src="../js/i18n.js"></script>
   <script src="../js/common.js"></script>
   <script src="../js/report-detail.js"></script>
   <script>lucide.createIcons();</script>

@@ -1110,22 +1110,22 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
       <div class="brand">
         <div class="brand-mark">CS</div>
         <div class="brand-copy">
-          <strong>Compliance Scanner</strong>
-          <span>Cross-border Ecommerce</span>
+          <strong data-i18n="Compliance Scanner">Compliance Scanner</strong>
+          <span data-i18n="Cross-border Ecommerce">Cross-border Ecommerce</span>
         </div>
       </div>
       <nav class="nav">
-        <span class="nav-section">Operations</span>
-        <a class="nav-link" href="search.html" data-nav-key="search" data-dom-id="nav-scan"><i class="ic" data-lucide="scan-search"></i> Scan</a>
-        <a class="nav-link" href="reports.html" data-nav-key="reports" data-dom-id="nav-reports"><i class="ic" data-lucide="file-text"></i> Reports</a>
-        <span class="nav-section">System</span>
-        <a class="nav-link" href="settings.html" data-nav-key="settings" data-dom-id="nav-settings"><i class="ic" data-lucide="settings"></i> Settings</a>
+        <span class="nav-section" data-i18n="Operations">Operations</span>
+        <a class="nav-link" href="search.html" data-nav-key="search" data-dom-id="nav-scan"><i class="ic" data-lucide="scan-search"></i> <span data-i18n="Scan">Scan</span></a>
+        <a class="nav-link" href="reports.html" data-nav-key="reports" data-dom-id="nav-reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <span class="nav-section" data-i18n="System">System</span>
+        <a class="nav-link" href="settings.html" data-nav-key="settings" data-dom-id="nav-settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
       </nav>
       <div class="sidebar-foot">
-        <span class="meta">Engine Status</span>
-        <div class="sys-row"><span>Agent API</span><span class="live-dot ok"></span></div>
-        <div class="sys-row"><span>Storage</span><span>SQLite</span></div>
-        <div class="sys-row"><span>Provider</span><span>Nerv</span></div>
+        <span class="meta" data-i18n="Engine Status">Engine Status</span>
+        <div class="sys-row"><span data-i18n="Agent API">Agent API</span><span class="live-dot ok"></span></div>
+        <div class="sys-row"><span data-i18n="Storage">Storage</span><span>SQLite</span></div>
+        <div class="sys-row"><span data-i18n="Provider">Provider</span><span>Nerv</span></div>
       </div>
     </aside>
     <main class="main">
@@ -1136,6 +1136,26 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
         </div>
       </header>
       <div class="content">
+        <div class="card">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta">Preferences</span>
+              <span class="section-title" data-i18n="Preferences">Preferences</span>
+              <span class="subtitle" data-i18n="Interface preferences for this console.">Interface preferences for this console.</span>
+            </div>
+          </div>
+          <hr class="hr">
+          <div class="form-grid">
+            <div class="field">
+              <label class="label" for="ui-language" data-i18n="Language">Language</label>
+              <select class="select" id="ui-language">
+                <option value="en">English</option>
+                <option value="zh">中文</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-head">
             <div class="stack">
@@ -1255,7 +1275,7 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
         </div>
 
         <div class="flex items-center justify-between">
-          <span class="tiny">Changes persist to localStorage.</span>
+          <span class="tiny" id="autosave-note">Changes are saved automatically.</span>
           <button type="button" class="btn btn-primary" id="save"><i class="ic" data-lucide="save"></i> Save Settings</button>
         </div>
       </div>
@@ -1267,6 +1287,7 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
   <script src="../services/productService.js"></script>
   <script src="../services/reportService.js"></script>
   <script src="../services/settingsService.js"></script>
+  <script src="../js/i18n.js"></script>
   <script src="../js/common.js"></script>
   <script src="../js/settings.js"></script>
   <script>lucide.createIcons();</script>

@@ -28,7 +28,7 @@ def _image_hotspots(product: dict) -> dict[str, Any] | None:
     folder = IMAGES_DIR / product["id"]
     if not folder.exists():
         return None
-    images = sorted(folder.glob("*.png")) + sorted(folder.glob("*.jpg"))
+    images = [p for p in sorted(folder.iterdir()) if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".gif")]
     if not images:
         return None
 
@@ -117,6 +117,18 @@ def build_report_data(task: dict, products: list[dict], findings: list[dict], se
         if image_audit:
             break
 
+    # AI 审核修改意见：取第一个带改写的产品（HTML 报告复用模板 rewrite 段）
+    rewrite_data = None
+    for p in products:
+        rw = p.get("rewrite")
+        if rw and (rw.get("title") or rw.get("bullets") or rw.get("description")):
+            rewrite_data = {
+                "title": rw.get("title", ""),
+                "bullets": rw.get("bullets") or [],
+                "description": rw.get("description", ""),
+            }
+            break
+
     data: dict[str, Any] = {
         "title": f"{task['id']} 跨境电商合规审查报告",
         "meta": {
@@ -147,6 +159,8 @@ def build_report_data(task: dict, products: list[dict], findings: list[dict], se
     }
     if image_audit:
         data["image"] = image_audit
+    if rewrite_data:
+        data["rewrite"] = rewrite_data
     return data
 
 

@@ -7,15 +7,15 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from . import db
-from .pipeline import demo, fetch, ocr, review
+from .pipeline import demo, discover, fetch, ocr, review, rewrite
 
 EXACT_STAGES = [
     "URL validation", "Page discovery", "Product identification", "Product information extraction",
-    "Image extraction", "OCR processing", "Compliance analysis", "Report generation",
+    "Image extraction", "OCR processing", "AI compliance analysis", "Report generation",
 ]
 PRODUCT_STAGES = [
     "Page fetch", "Product extraction", "Text extraction", "Image extraction",
-    "OCR", "Content analysis", "Compliance analysis", "Finding generation",
+    "OCR", "Content analysis", "AI compliance analysis", "Finding generation",
 ]
 
 _lock = threading.Lock()
@@ -136,20 +136,26 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
                 product["name"] = rec["_extracted"]["name"]
             elif name == "Image extraction":
                 rec["_images"] = []
-                for idx, url in enumerate(rec["_extracted"].pop("imageUrls", [])[:4]):
+                rec["_imageFiles"] = []
+                for url in rec["_extracted"].pop("imageUrls", [])[:4]:
                     blob = fetch.download_image(url)
-                    if blob:
-                        ocr.save_image(product["id"], idx, blob)
+                    # 真实图片 + OCR 预过滤（剔除图标/小图，仅商品介绍图进入 OCR）
+                    if blob and ocr.is_image_bytes(blob) and ocr.passes_ocr_prefilter(blob):
+                        fname = ocr.save_image(product["id"], len(rec["_images"]), blob)
                         rec["_images"].append(blob)
+                        rec["_imageFiles"].append(fname)
                 product["data"]["images"] = len(rec["_images"])
+                product["data"]["imageFiles"] = rec["_imageFiles"]
             elif name == "OCR processing":
+                # 仅保留识别到文字的块（无文字的样式图不进结果）
                 product["ocr"] = [
                     r for idx, blob in enumerate(rec.get("_images", []))
-                    if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}"))
+                    if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}")) and r["text"]
                 ]
-            elif name == "Compliance analysis":
+            elif name == "AI compliance analysis":
                 product_findings = review.review_product(product, task.get("platform") or "Amazon", settings, lambda: db.uid("FND"))
                 db.add_findings(task_id, product_findings)
+                product["rewrite"] = rewrite.build_rewrite(product["data"], product_findings, task.get("platform") or "Amazon", settings)
             elif name == "Report generation":
                 pass  # HTML 报告在 GET /api/reports/{id}/html 按需渲染
 
@@ -211,27 +217,6 @@ def create_search(platform: str, keyword: str) -> dict:
     return task
 
 
-def _discover_urls(platform: str, keyword: str, limit: int = 8) -> list[dict]:
-    """真实搜索发现：DuckDuckGo 站内搜索商品页。失败抛异常由调用方降级。"""
-    from ddgs import DDGS  # 延迟导入：可选依赖
-
-    from .config import PLATFORM_DOMAINS
-
-    domain = PLATFORM_DOMAINS.get(platform, "amazon.com")
-    with DDGS() as ddgs:
-        results = list(ddgs.text(f"site:{domain} {keyword}", max_results=limit * 2))
-    out = []
-    for r in results:
-        url = r.get("href") or ""
-        title = (r.get("title") or url)[:160]
-        if url.startswith("http"):
-            out.append({"url": url, "name": title})
-    # 优先商品详情页（/dp/、/itm/、/product/ 等），搜索结果页靠后
-    product_pat = ("/dp/", "/gp/product", "/itm/", "/item/", "/product", "/p/", "-i.", "/pd/")
-    out.sort(key=lambda h: 0 if any(pat in h["url"] for pat in product_pat) else 1)
-    return out[:limit]
-
-
 def _analyze_product(task: dict, product: dict, settings: dict, stop: threading.Event, shared: dict) -> None:
     """搜索扫描的单商品流水线（真实抓取/OCR/审查；demo 商品跳过抓取）。"""
     task_id = task["id"]
@@ -264,25 +249,30 @@ def _analyze_product(task: dict, product: dict, settings: dict, stop: threading.
             if advance(45, 3):
                 return
             image_blobs = []
-            for idx, url in enumerate(extracted.pop("imageUrls", [])[:3]):
+            image_files = []
+            for url in extracted.pop("imageUrls", [])[:3]:
                 blob = fetch.download_image(url)
-                if blob:
-                    ocr.save_image(product["id"], idx, blob)
+                if blob and ocr.is_image_bytes(blob) and ocr.passes_ocr_prefilter(blob):
+                    image_files.append(ocr.save_image(product["id"], len(image_blobs), blob))
                     image_blobs.append(blob)
             extracted["images"] = len(image_blobs)
+            extracted["imageFiles"] = image_files
 
         if _stopped(stop):
             return
         product["data"] = extracted
         product["name"] = extracted.get("name") or product["name"]
         if is_demo:
+            image_files = []
             for idx, blob in enumerate(image_blobs):
-                ocr.save_image(product["id"], idx, blob)
+                image_files.append(ocr.save_image(product["id"], idx, blob))
+            product["data"]["imageFiles"] = image_files
+            product["data"]["images"] = len(image_files)
         advance(60, 4)
 
         product["ocr"] = [
             r for idx, blob in enumerate(image_blobs)
-            if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}"))
+            if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}")) and r["text"]
         ]
         if advance(78, 6):
             return
@@ -290,6 +280,7 @@ def _analyze_product(task: dict, product: dict, settings: dict, stop: threading.
 
         findings = review.review_product(product, task.get("platform") or "Amazon", settings, lambda: db.uid("FND"))
         db.add_findings(task_id, findings)
+        product["rewrite"] = rewrite.build_rewrite(product["data"], findings, task.get("platform") or "Amazon", settings)
         with _lock:
             shared["findings"].extend(f["id"] for f in findings)
 
@@ -326,13 +317,14 @@ def _run_search(task_id: str, stop: threading.Event) -> None:
                 db.save_product(task_id, p)
         db.save_task(task)
 
-    # ---- 1) 发现阶段（已完成则跳过，支持 resume） ----
+    # ---- 1) 发现阶段（平台搜索页 → DDG → demo 目录；已完成则跳过，支持 resume） ----
     discovery = task["discovery"]
     if not discovery.get("discoveryDone"):
         try:
-            hits = [] if _stopped(stop) else _discover_urls(task["platform"], task["keyword"])
+            hits, channel = ([], "") if _stopped(stop) else discover.discover(task["platform"], task["keyword"])
             if not hits:
                 raise RuntimeError("no results")
+            discovery["channel"] = channel
             discovery["searchPages"] = max(1, len(hits) // 10 + 1)
             discovery["currentPage"] = discovery["searchPages"]
             discovery["productsDiscovered"] = len(hits)

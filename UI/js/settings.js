@@ -1,5 +1,6 @@
 /* Compliance Scanner — Settings page controller.
- * Edits LLM / OCR / Compliance Agent / Scanner configuration and tests connections.
+ * Edits LLM / OCR / Compliance Agent / Scanner / Preferences configuration.
+ * 自动保存：编辑后防抖保存；离开页面（pagehide）兜底保存。
  */
 (function () {
   'use strict';
@@ -9,6 +10,9 @@
 
   function el(id) { return ui.byId(id); }
   function val(id) { return el(id).value; }
+
+  var ready = false;       // 初始加载完成前不触发自动保存
+  var saveTimer = null;
 
   function populateProviders() {
     svc.getSettings().then(function (s) {
@@ -22,7 +26,7 @@
   }
 
   function load() {
-    svc.getSettings().then(function (s) {
+    return svc.getSettings().then(function (s) {
       el('llm-provider').value = s.llm.provider;
       el('llm-key').value = s.llm.apiKey || '';
       el('llm-base').value = s.llm.baseUrl || '';
@@ -37,6 +41,7 @@
       el('scanner-retry').value = s.scanner.retryCount;
       el('scanner-concurrent').value = s.scanner.concurrentTasks;
       el('scanner-delay').value = s.scanner.requestDelay;
+      el('ui-language').value = (s.ui && s.ui.language) || 'en';
       renderAgentStatus(s.agent.status || 'unknown');
     });
   }
@@ -70,8 +75,45 @@
         retryCount: parseInt(val('scanner-retry'), 10) || 3,
         concurrentTasks: parseInt(val('scanner-concurrent'), 10) || 4,
         requestDelay: parseInt(val('scanner-delay'), 10) || 500
-      }
+      },
+      ui: { language: val('ui-language') || 'en' }
     };
+  }
+
+  function note(text) {
+    var n = el('autosave-note');
+    if (n) n.textContent = text;
+  }
+
+  function persist(silent) {
+    return svc.saveSettings(collect()).then(function () {
+      var ts = new Date();
+      var hh = String(ts.getHours()).padStart(2, '0');
+      var mm = String(ts.getMinutes()).padStart(2, '0');
+      note('Auto-saved ' + hh + ':' + mm + ' · ' + (window.CP.i18n ? window.CP.i18n.t('Changes are saved automatically.') : 'Changes are saved automatically.'));
+      if (!silent) ui.toast('Settings saved');
+    });
+  }
+
+  /* 防抖自动保存 */
+  function scheduleAutoSave() {
+    if (!ready) return;
+    clearTimeout(saveTimer);
+    note('Saving…');
+    saveTimer = setTimeout(function () { persist(true); }, 700);
+  }
+
+  /* 离开页面兜底保存（keepalive 保证请求发出） */
+  function persistOnLeave() {
+    if (!ready) return;
+    try {
+      fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(collect()),
+        keepalive: true
+      });
+    } catch (e) {}
   }
 
   function testConnection(kind) {
@@ -97,21 +139,31 @@
     });
   }
 
-  function save() {
-    svc.saveSettings(collect()).then(function () {
-      ui.toast('Settings saved');
-    });
-  }
-
   function init() {
     ui.setActiveNav('settings');
     populateProviders();
-    load();
+    load().then(function () {
+      ready = true;
+    });
 
-    el('save').addEventListener('click', save);
+    el('save').addEventListener('click', function () { persist(false); });
     el('test-llm').addEventListener('click', function () { testConnection('llm'); });
     el('test-ocr').addEventListener('click', function () { testConnection('ocr'); });
     el('test-agent').addEventListener('click', function () { testConnection('agent'); });
+
+    /* 自动保存：任意字段编辑后防抖保存 */
+    var content = document.querySelector('.content');
+    content.addEventListener('input', scheduleAutoSave);
+    content.addEventListener('change', scheduleAutoSave);
+
+    /* 语言切换即时生效（自动保存会带上 ui.language） */
+    el('ui-language').addEventListener('change', function () {
+      if (window.CP.i18n) window.CP.i18n.setLang(this.value);
+    });
+
+    /* 离开页面兜底保存 */
+    window.addEventListener('pagehide', persistOnLeave);
+    window.addEventListener('beforeunload', persistOnLeave);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

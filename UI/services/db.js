@@ -25,7 +25,7 @@
 
   function exactStages() {
     return ['URL validation', 'Page discovery', 'Product identification', 'Product information extraction',
-      'Image extraction', 'OCR processing', 'Compliance analysis', 'Report generation']
+      'Image extraction', 'OCR processing', 'AI compliance analysis', 'Report generation']
       .map(function (name) { return { name: name, status: 'pending', startedAt: null, finishedAt: null }; });
   }
 

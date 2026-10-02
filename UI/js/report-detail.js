@@ -38,19 +38,48 @@
     return html + '</div>';
   }
 
-  function renderOcr(ocr) {
-    if (!ocr || !ocr.length) return '';
+  /* ---------- 图片与 OCR 渲染辅助 ---------- */
+  function imageUrl(p, file) {
+    return '/api/products/' + encodeURIComponent(p.id) + '/images/' + encodeURIComponent(file);
+  }
+
+  function imageFiles(p) {
+    return (p && p.data && p.data.imageFiles) || [];
+  }
+
+  /* 有实际识别内容的 OCR 块（过滤无可读文字的图片，避免显示 unknown 空卡） */
+  function visibleOcr(p) {
+    return (p.ocr || []).filter(function (o) {
+      return (o.text && o.text.trim()) || (o.regions || []).length;
+    });
+  }
+
+  /* OCR 块 imageId（IMG-N）→ 对应图片文件（与后端保存顺序一一对应） */
+  function ocrImageFile(p, imageId) {
+    var files = imageFiles(p);
+    var m = /(\d+)\s*$/.exec(imageId || '');
+    var idx = m ? parseInt(m[1], 10) - 1 : -1;
+    return (idx >= 0 && idx < files.length) ? files[idx] : null;
+  }
+
+  function renderOcr(p) {
+    var blocks = visibleOcr(p);
+    if (!blocks.length) return '';
     var html = '<div class="ocr-grid">';
-    for (var i = 0; i < ocr.length; i++) {
-      var o = ocr[i];
+    for (var i = 0; i < blocks.length; i++) {
+      var o = blocks[i];
       var regions = '';
       for (var j = 0; j < (o.regions || []).length; j++) {
         var r = o.regions[j];
         regions += '<span class="region-chip">' + ui.esc(r.text) + ' <b class="num">' + Math.round((r.confidence || 0) * 100) + '%</b></span>';
       }
+      var file = ocrImageFile(p, o.imageId);
+      var thumb = file
+        ? '<div class="thumb"><img src="' + ui.esc(imageUrl(p, file)) + '" alt="' + ui.esc(o.imageId) + '" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block"></div>'
+        : '<div class="thumb"><i class="ic" data-lucide="scan-line"></i></div>';
       html += '<div class="ocr-card">' +
-        '<div class="thumb"><i class="ic" data-lucide="scan-line"></i></div>' +
-        '<div class="ocr-meta"><span>' + ui.esc(o.imageId) + '</span><span>' + ui.esc(o.language) + ' \u00b7 ' + Math.round((o.confidence || 0) * 100) + '%</span></div>' +
+        thumb +
+        '<div class="ocr-meta"><span>' + ui.esc(o.imageId) + '</span><span>' + ui.esc(o.language) + ' · ' + Math.round((o.confidence || 0) * 100) + '%</span></div>' +
         '<div class="ocr-text">' + ui.esc(o.text) + '</div>' +
         '<div class="summary-strip">' + regions + '</div>' +
         '</div>';
@@ -58,11 +87,20 @@
     return html + '</div>';
   }
 
-  function renderImages(data) {
-    var n = (data && data.images) || 0;
-    if (!n) return '';
+  function renderImages(p) {
+    var d = (p && p.data) || {};
+    var files = imageFiles(p);
     var html = '<div class="thumb-row">';
-    for (var i = 0; i < Math.min(n, 4); i++) {
+    if (files.length) {
+      for (var i = 0; i < files.length; i++) {
+        html += '<div class="thumb"><img src="' + ui.esc(imageUrl(p, files[i])) + '" alt="product image ' + (i + 1) + '" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block"></div>';
+      }
+      return html + '</div>';
+    }
+    /* 旧记录兜底：无 imageFiles 时按数量显示占位图标 */
+    var n = d.images || 0;
+    if (!n) return '';
+    for (var k = 0; k < Math.min(n, 4); k++) {
       html += '<div class="thumb"><i class="ic" data-lucide="image"></i></div>';
     }
     return html + '</div>';
@@ -92,12 +130,41 @@
       (d.bullets || []).map(function (b) { return '<span class="tag">' + ui.esc(b) + '</span>'; }).join('') +
       '  </div>' +
       '  ' + (specs ? '<hr class="hr"><div class="kv">' + specs + '</div>' : '') +
-      '  <hr class="hr">' + renderImages(d) +
+      '  <hr class="hr">' + renderImages(p) +
       '</div>';
   }
 
   function sectionTitle(icon, label) {
     return '<h2 class="section-h mb-2"><i class="ic" data-lucide="' + icon + '"></i>' + label + '</h2>';
+  }
+
+  /* ---------- AI 审核修改意见（合规改写） ---------- */
+  function renderRewrite(rw) {
+    if (!rw || (!rw.title && !(rw.bullets || []).length && !rw.description)) return '';
+    var engineTag = rw.engine === 'llm'
+      ? '<span class="tag"><i class="ic ic-sm" data-lucide="sparkles"></i> LLM ' + ui.esc('\u751f\u6210') + '</span>'
+      : '<span class="tag"><i class="ic ic-sm" data-lucide="wrench"></i> Rules ' + ui.esc('\u751f\u6210') + '</span>';
+    var html = '<div class="card">' +
+      '<div class="card-head"><div class="stack"><span class="meta">Revision Suggestions</span>' +
+      '  <span class="section-title">AI \u5ba1\u6838\u4fee\u6539\u610f\u89c1</span>' +
+      '  <span class="subtitle">\u57fa\u4e8e\u5ba1\u67e5\u53d1\u73b0\u751f\u6210\u7684\u5408\u89c4\u6539\u5199\u7248\u672c\uff0c\u53ef\u76f4\u63a5\u66ff\u6362\u4e0a\u67b6\u6587\u6848</span></div>' +
+      engineTag + '</div><hr class="hr"><div class="stack">';
+    if (rw.title) {
+      html += '<div class="kv-item full"><span class="kv-key">\u5efa\u8bae\u6807\u9898</span><div class="code">' + ui.esc(rw.title) + '</div></div>';
+    }
+    if ((rw.bullets || []).length) {
+      html += '<div class="kv-item full"><span class="kv-key">\u5efa\u8bae\u4e94\u70b9</span><div class="code">' +
+        rw.bullets.map(function (b, i) { return ui.esc((i + 1) + '. ' + b); }).join('\n') + '</div></div>';
+    }
+    if (rw.description) {
+      html += '<div class="kv-item full"><span class="kv-key">\u5efa\u8bae\u63cf\u8ff0</span><div class="code">' + ui.esc(rw.description) + '</div></div>';
+    }
+    if ((rw.notes || []).length) {
+      html += '<div class="stack">' + rw.notes.map(function (n) {
+        return '<div class="evidence">' + ui.esc(n) + '</div>';
+      }).join('') + '</div>';
+    }
+    return html + '</div></div>';
   }
 
   /* ---------- exact report ---------- */
@@ -121,9 +188,10 @@
 
     if (p) {
       html += '<hr class="hr">' + renderProductInfo(p);
-      if (p.ocr && p.ocr.length) html += '<hr class="hr">' + sectionTitle('scan-line', 'OCR Results') + renderOcr(p.ocr);
+      if (visibleOcr(p).length) html += '<hr class="hr">' + sectionTitle('scan-line', 'OCR Results') + renderOcr(p);
     }
     html += '<hr class="hr">' + sectionTitle('shield-alert', 'Findings') + renderFindings(detail.findings);
+    if (p && p.rewrite) html += renderRewrite(p.rewrite);
     return html;
   }
 
@@ -200,8 +268,9 @@
     var pv = el('product-view');
     pv.classList.remove('hidden');
     el('product-body').innerHTML = renderProductInfo(p) +
-      (p.ocr && p.ocr.length ? '<hr class="hr">' + sectionTitle('scan-line', 'OCR Results') + renderOcr(p.ocr) : '') +
-      '<hr class="hr">' + sectionTitle('shield-alert', 'Findings') + renderFindings(findings);
+      (visibleOcr(p).length ? '<hr class="hr">' + sectionTitle('scan-line', 'OCR Results') + renderOcr(p) : '') +
+      '<hr class="hr">' + sectionTitle('shield-alert', 'Findings') + renderFindings(findings) +
+      (p.rewrite ? renderRewrite(p.rewrite) : '');
     ui.refreshIcons();
     window.scrollTo(0, 0);
   }
