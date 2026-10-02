@@ -84,7 +84,7 @@ GET/PUT /api/settings        POST /api/settings/test  设置与真实连通性�
 GET  /api/health                                      健康检查
 ```
 
-## 开发（不用 Docker）
+## 开发
 
 ```bash
 # 后端
@@ -96,3 +96,5 @@ uvicorn app.main:app --port 8000
 cd UI
 python -m http.server 8080
 ```
+以下路径为工作留痕文件夹
+.traces/
