@@ -37,6 +37,7 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "bullet_region_ids": ["feature-bullets"],
         "desc_ids": ["productDescription", "aplus", "aplus_feature_div"],
         "brand_ids": ["bylineInfo"],
+        "seller_ids": ["sellerProfileTriggerId", "merchant-info", "shipsFromSoldBy_feature_div", "tabular-buybox"],
         "image_attrs": ["data-a-dynamic-image"],
         "image_ids": ["landingImage", "imgBlkFront", "img-canvas"],
         "content_ids": ["dp", "ppd", "dp-container"],
@@ -50,6 +51,7 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "bullet_region_classes": ["ux-layout-section-evo__col"],
         "desc_ids": ["viTabs_0_is", "desc_div"],
         "brand_classes": ["x-item-title__brand"],
+        "seller_classes": ["x-sellercard-atf__info__about-seller", "mbg-nw"],
         "image_classes": ["ux-image-carousel-item", "vi-image-gallery"],
         "content_ids": ["CenterPanelInternal", "mainContent"],
         "link_patterns": ["/itm/"],
@@ -107,6 +109,47 @@ _CHROME_PHRASES = [
     "customer service", "add to cart", "buy now", "sign in", "create account",
 ]
 
+# 无闭合标签的 void 元素：不入栈，否则栈错位、内容区域追踪失效
+_VOID_TAGS = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+})
+
+# 内容直接丢弃的标签（脚本/样式/模板，非商品文案）
+_SKIP_TAGS = frozenset({"style", "noscript", "template", "iframe", "svg", "canvas"})
+
+# 交互 chrome 元素：其中的文本是按钮/链接，不是商品文案
+_CHROME_TAGS = frozenset({"a", "button", "select", "option", "label"})
+
+# 代码特征：一句里出现这些即判为代码而非文本
+_CODE_MARKERS = (
+    "{", "}", "function(", "=>", "csrf", "token", "window.", "document.",
+    "__", "webpack", "gtag", "dataLayer", "onclick", "addEventListener",
+)
+_URL_ONLY = re.compile(r"^(https?://|www\.)\S+$", re.I)
+_CSS_LINE = re.compile(r"^[.#@\w\-:,\s]+\{[^}]*\}$")
+_SYMBOL_DENSE = re.compile(r"[=;{}()[\]<>\\]")
+
+
+def _looks_like_code(sentence: str) -> bool:
+    """判定一句文本是否是代码/技术串（CSS 规则、JS 片段、裸 URL、令牌）。"""
+    s = sentence.strip()
+    if not s:
+        return True
+    low = s.lower()
+    if _URL_ONLY.match(s):
+        return True
+    if _CSS_LINE.match(s):
+        return True
+    hits = sum(1 for m in _CODE_MARKERS if m in low)
+    if hits >= 2:
+        return True
+    # 符号密度高且几乎没有自然语言词 → 技术串
+    symbols = len(_SYMBOL_DENSE.findall(s))
+    if symbols >= 4 and symbols > len(s) * 0.15:
+        return True
+    return False
+
 # 图片 URL 噪声：图标 / 精灵图 / 占位图不进下载与 OCR
 _IMAGE_DENY = re.compile(
     r"(icon|sprite|pixel|spacer|transparent|loading|arrow|blank|placeholder|grey-pixel|nav-|,SS\d|_AC_US\d{2,}_|_SX\d{1,2}_)",
@@ -125,11 +168,14 @@ def _profile_for(url: str) -> dict | None:
 
 
 def _filter_chrome(text: str) -> str:
-    """剔除网页模板噪声句（整句包含 chrome 短语才删）。"""
+    """剔除网页模板噪声句与代码句（整句判定才删）。"""
     if not text:
         return ""
     sentences = re.split(r"(?<=[。.!?？！])\s+|\n+", text)
-    kept = [s for s in sentences if not any(p in s.lower() for p in _BOILER_SENT)]
+    kept = [
+        s for s in sentences
+        if not any(p in s.lower() for p in _BOILER_SENT) and not _looks_like_code(s)
+    ]
     return " ".join(kept)
 
 
@@ -193,11 +239,12 @@ class _ProductParser(HTMLParser):
         self.images: list[str] = []
         self.text_parts: list[str] = []
         # 平台桶
-        self.buckets: dict[str, list[str]] = {"title": [], "price": [], "bullets": [], "desc": [], "brand": [], "page": []}
+        self.buckets: dict[str, list[str]] = {"title": [], "price": [], "bullets": [], "desc": [], "brand": [], "seller": [], "page": []}
         self._stack: list[tuple[str, str, str, bool]] = []  # (tag, id, classes, opened_content_region)
         self._capture: str | None = None
         self._buf: list[str] = []
         self._json_buf: list[str] | None = None
+        self._skip_depth = 0  # script/style 等非文本标签深度
         self._content_depth = 0
         self.seen_content_region = False
 
@@ -222,20 +269,31 @@ class _ProductParser(HTMLParser):
         attr = {k.lower(): (v or "") for k, v in attrs}
         eid = attr.get("id", "")
         ecls = attr.get("class", "")
+
+        # JSON-LD 单独捕获（不入 skip，不进文本流）
+        if tag == "script" and attr.get("type", "").lower() == "application/ld+json":
+            self._json_buf = []
+            self._stack.append((tag, eid, ecls, False))
+            return
+        # 脚本/样式/模板等：内容不是文案，整体跳过
+        if tag in _SKIP_TAGS or tag == "script":
+            self._skip_depth += 1
+            self._stack.append((tag, eid, ecls, False))
+            return
+
         opened = False
         content_ids = set(self.profile.get("content_ids", []))
         if eid and eid in content_ids:
             opened = True
             self._content_depth += 1
             self.seen_content_region = True
-        self._stack.append((tag, eid, ecls, opened))
+        if tag not in _VOID_TAGS:  # void 元素无闭合标签，入栈会错位
+            self._stack.append((tag, eid, ecls, opened))
 
         if tag == "meta":
             key = (attr.get("property") or attr.get("name") or "").lower()
             if key and attr.get("content"):
                 self.meta[key] = attr["content"]
-        elif tag == "script" and attr.get("type", "").lower() == "application/ld+json":
-            self._json_buf = []
         elif tag in ("h1", "title", "li"):
             self._capture = tag
             self._buf = []
@@ -265,9 +323,11 @@ class _ProductParser(HTMLParser):
 
     def handle_endtag(self, tag: str):
         if self._stack:
-            _tag, _id, _cls, opened = self._stack.pop()
+            ptag, _id, _cls, opened = self._stack.pop()
             if opened:
                 self._content_depth = max(0, self._content_depth - 1)
+            if ptag in _SKIP_TAGS or (ptag == "script" and self._json_buf is None):
+                self._skip_depth = max(0, self._skip_depth - 1)
         if tag == "script" and self._json_buf is not None:
             raw = "".join(self._json_buf).strip()
             self._json_buf = None
@@ -292,14 +352,30 @@ class _ProductParser(HTMLParser):
             self._capture = None
             self._buf = []
 
+    def _in_chrome_element(self) -> bool:
+        """当前文本是否位于链接/按钮等交互元素内（此类文本是 chrome，不是商品文案）。"""
+        return any(t in _CHROME_TAGS for t, _, _, _ in self._stack)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]):
+        """自闭合标签 <tag/>：只有真正入栈的标签才补 endtag，保持栈平衡。"""
+        before = len(self._stack)
+        self.handle_starttag(tag, attrs)
+        if len(self._stack) > before:
+            self.handle_endtag(tag)
+
     def handle_data(self, data: str):
         if self._json_buf is not None:
             self._json_buf.append(data)
             return
+        if self._skip_depth > 0:
+            return  # script/style/template 内容一律不是文案
         if self._capture:
             self._buf.append(data)
         text = re.sub(r"\s+", " ", data).strip()
-        if len(text) < 2:
+        if len(text) < 2 or _looks_like_code(text):
+            return
+        # 链接/按钮内的文本是页面 chrome（如"查看更多商品信息"跳转按钮），不进商品桶
+        if self._in_chrome_element():
             return
         # 平台桶：按画像归类页面文字
         if self._in_region("bullet_region_ids", "bullet_region_classes") and 6 <= len(text) <= 300:
@@ -310,6 +386,8 @@ class _ProductParser(HTMLParser):
             self.buckets["desc"].append(text)
         elif self._any_stack("brand_ids", "brand_classes") and len(text) <= 120:
             self.buckets["brand"].append(text)
+        elif self._any_stack("seller_ids", "seller_classes") and len(text) <= 160:
+            self.buckets["seller"].append(text)
         elif self._any_stack("title_ids", "title_classes") and len(text) >= 4:
             self.buckets["title"].append(text)
         # page_text：限定商品内容区域（有画像且区域出现过）；否则通用回退
@@ -353,6 +431,34 @@ def _parse_brand(raw: str) -> str:
     return raw.strip()[:60]
 
 
+_OFFICIAL_PAT = re.compile(r"official|旗舰|官方|自营", re.I)
+
+
+def _parse_seller(raw: str) -> str:
+    """从卖家区域文本提取卖家名：'Sold by X' / 'Visit the X Store' / '由X销售'。"""
+    raw = re.sub(r"\s+", " ", raw).strip()
+    for pat in (
+        r"sold by\s+([\w\s&.'\-]+?)(?:\s+and\b|\s+ships|\s*$)",
+        r"visit the\s+([\w\s&.'\-]+?)\s+store",
+        r"由\s*([\w\s&.'\-一-鿿]+?)\s*(?:销售|发货|售卖)",
+        r"seller\s*[:：]\s*([\w\s&.'\-]+)",
+    ):
+        m = re.search(pat, raw, re.I)
+        if m:
+            return m.group(1).strip()[:80]
+    return ""
+
+
+def _extract_seller(buckets_seller: list[str], buckets_brand: list[str]) -> tuple[str, bool]:
+    """合并卖家/品牌区域文本，返回 (卖家名, 是否官方店)。"""
+    raw = " ".join(buckets_seller + buckets_brand)
+    if not raw.strip():
+        return "", False
+    seller = _parse_seller(raw)
+    official = bool(_OFFICIAL_PAT.search(raw))
+    return seller, official
+
+
 def extract_product(html: str, url: str) -> dict[str, Any]:
     """从 HTML 抽取商品信息：平台画像优先，JSON-LD/OG 补充，通用解析兜底。"""
     profile = _profile_for(url)
@@ -389,6 +495,7 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
         brand = _parse_brand(" ".join(b["brand"]))
     if not brand:
         brand = node.get("brand", {}).get("name") if isinstance(node.get("brand"), dict) else (node.get("brand") or "")
+    seller, official_store = _extract_seller(b["seller"], b["brand"])
 
     description = " ".join(b["desc"]) if b["desc"] else (node.get("description") or parser.meta.get("og:description") or "")
     bullets = _dedup_keep_order(b["bullets"] or parser.list_items)[:8]
@@ -406,6 +513,8 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
 
     return {
         "brand": str(brand or ""),
+        "seller": seller,
+        "officialStore": official_store,
         "name": re.sub(r"\s+", " ", str(name)).strip()[:200],
         "sku": str(node.get("sku") or node.get("mpn") or ""),
         "price": str(price or ""),

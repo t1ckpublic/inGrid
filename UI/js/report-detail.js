@@ -191,7 +191,7 @@
       if (visibleOcr(p).length) html += '<hr class="hr">' + sectionTitle('scan-line', 'OCR Results') + renderOcr(p);
     }
     html += '<hr class="hr">' + sectionTitle('shield-alert', 'Findings') + renderFindings(detail.findings);
-    if (p && p.rewrite) html += renderRewrite(p.rewrite);
+    if (p && p.rewrite) html += '<hr class="hr">' + renderRewrite(p.rewrite);
     return html;
   }
 
@@ -270,7 +270,7 @@
     el('product-body').innerHTML = renderProductInfo(p) +
       (visibleOcr(p).length ? '<hr class="hr">' + sectionTitle('scan-line', 'OCR Results') + renderOcr(p) : '') +
       '<hr class="hr">' + sectionTitle('shield-alert', 'Findings') + renderFindings(findings) +
-      (p.rewrite ? renderRewrite(p.rewrite) : '');
+      (p.rewrite ? '<hr class="hr">' + renderRewrite(p.rewrite) : '');
     ui.refreshIcons();
     window.scrollTo(0, 0);
   }

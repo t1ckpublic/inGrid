@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from typing import Any
@@ -12,6 +13,8 @@ from typing import Any
 import httpx
 
 from . import rag
+
+log = logging.getLogger("llm")
 
 _SYSTEM = (
     "你是跨境电商内容合规审查专家。依据给定的法规知识片段，审查用户提交的电商文案"
@@ -40,20 +43,35 @@ def _endpoint(settings: dict, path: str) -> str:
     return f"{base}{path}"
 
 
-def chat(messages: list[dict], settings: dict, timeout: float = 60.0) -> str:
-    """调用 OpenAI 兼容 chat completions，返回文本内容。"""
+def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_tokens: int = 4096, retries: int = 2) -> str:
+    """调用 OpenAI 兼容 chat completions，返回文本内容。
+
+    推理型模型（如 DeepSeek R 系）reasoning 与 content 共享 max_tokens，
+    复杂任务需调大 max_tokens，否则 content 会被推理耗尽为空。
+    网络抖动（DNS/连接/读超时）自动重试。
+    """
     llm = settings.get("llm", {})
     headers = {"Authorization": f"Bearer {llm.get('apiKey', '')}"}
     payload = {
         "model": llm.get("model") or "gpt-4o-mini",
         "messages": messages,
         "temperature": 0.1,
+        "max_tokens": max_tokens,
     }
-    with httpx.Client(timeout=timeout) as client:
-        resp = client.post(_endpoint(settings, "/chat/completions"), json=payload, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
-    return data["choices"][0]["message"]["content"]
+    last_exc: Exception | None = None
+    for attempt in range(retries + 1):
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                resp = client.post(_endpoint(settings, "/chat/completions"), json=payload, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+            return data["choices"][0]["message"]["content"]
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
+            last_exc = exc
+            log.warning("LLM call attempt %d failed: %s", attempt + 1, exc)
+            if attempt < retries:
+                time.sleep(1.0 * (attempt + 1))
+    raise last_exc  # type: ignore[misc]
 
 
 def test_connection(settings: dict) -> dict[str, Any]:
@@ -86,6 +104,25 @@ def _extract_json(text: str) -> dict | None:
         return None
 
 
+def _extract_json_tolerant(text: str) -> dict | None:
+    """先完整解析；失败则按截断容错（逐个提取完整的子对象后补全数组）。"""
+    parsed = _extract_json(text)
+    if parsed is not None:
+        return parsed
+    # 截断容错：逐段提取 "reviews" 中完整的 {...} 对象
+    reviews = []
+    for m in re.finditer(r"\{[^{}]*\}", text):
+        try:
+            obj = json.loads(m.group(0))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, dict) and obj.get("id"):
+            reviews.append(obj)
+    if reviews:
+        return {"reviews": reviews}
+    return None
+
+
 # ---------------- 敏感词 AI 复核（判决规则引擎的候选命中） ----------------
 
 _ADJUDICATE_SYSTEM = (
@@ -94,12 +131,15 @@ _ADJUDICATE_SYSTEM = (
     "判决原则：\n"
     "1. 来源判断：命中词若来自网页模板/导航/页脚/平台客服文案（如亚马逊产品支持说明、"
     "   Amazon Export Sales 条款），而非商品本身内容 → not_violation。\n"
-    "2. 商家合理性：命中词与商品自有品牌/制造商一致时（如 Samsung 官方店销售 Galaxy 手机、"
-    "   Apple 官方店销售 AirPods），属正当品牌使用 → not_violation；"
+    "2. 商家合理性：命中词与商品自有品牌/制造商/卖家一致时（如 Samsung 官方店销售 Galaxy、"
+    "   Microsoft 官方店销售 Xbox、Apple 官方店销售 AirPods），属正当品牌使用 → not_violation；"
     "   仅当借用他人品牌引流（兼容/同款/仿品暗示）时才判 violation。\n"
-    "3. 语境判断：同一词在不同语境风险不同（如 Apple 水果 vs 苹果公司、"
+    "3. 授权证据：商品图/店铺图（OCR 来源）中显示品牌授权、官方旗舰店信息时，"
+    "   可作为正当使用证据 → not_violation。\n"
+    "4. 语境判断：同一词在不同语境风险不同（如 Apple 水果 vs 苹果公司、"
     "   'cure' 在 'color cure 固色工艺' 中并非医疗声称）。\n"
-    "4. 拿不准时判 uncertain，不要放行也不要误杀。\n"
+    "5. 拿不准时判 uncertain，不要放行也不要误杀。\n"
+    "6. 输出精简：reason / description / recommendation 各不超过 50 字。\n"
     "只输出 JSON：{\"reviews\":[{\"id\":\"候选id\",\"verdict\":\"violation|not_violation|uncertain\","
     "\"severity\":\"HIGH|MEDIUM|LOW|INFO\",\"reason\":\"判决理由（中文，说明来源与语境）\","
     "\"description\":\"若违规：结合上下文的具体问题说明（中文）\","
@@ -114,10 +154,22 @@ def adjudicate_findings(
     brand: str,
     platform: str,
     settings: dict,
+    seller: str = "",
 ) -> dict[str, dict] | None:
-    """LLM 逐条复核规则命中，返回 {finding_id: verdict}；未配置/失败返回 None。"""
+    """LLM 逐条复核规则命中，返回 {finding_id: verdict}；未配置/失败返回 None。
+
+    同词同来源的命中先去重、只送代表（判决映射回全组），控制输出体量避免截断。
+    """
     if not llm_configured(settings) or not findings:
         return None
+
+    # 同词同来源去重：同组判决一致，避免重复送审撑爆输出
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for f in findings:
+        key = (str(f.get("match") or f["title"]).lower(), str(f.get("source") or ""))
+        groups.setdefault(key, []).append(f)
+    sev_rank = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Info": 4}
+    reps = sorted((g[0] for g in groups.values()), key=lambda f: sev_rank.get(f.get("severity"), 5))[:20]
 
     joined = "\n\n".join(f"【{src}】\n{txt[:1200]}" for src, txt in texts.items() if txt and txt.strip())
     candidates = [
@@ -126,9 +178,9 @@ def adjudicate_findings(
             "命中词": f.get("match") or f["title"],
             "类别": f.get("category"),
             "来源字段": f.get("source"),
-            "原文片段": f.get("evidence", "")[:240],
+            "原文片段": f.get("evidence", "")[:200],
         }
-        for f in findings[:40]
+        for f in reps
     ]
     chunks = rag.retrieve((product_name or "") + " " + " ".join(texts.keys()), k=4)
     knowledge = "\n\n".join(f"[{c['source']} · {c['heading']}]\n{c['text'][:600]}" for c in chunks)
@@ -136,23 +188,37 @@ def adjudicate_findings(
     messages = [
         {"role": "system", "content": _ADJUDICATE_SYSTEM + (f"\n\n【法规知识片段】\n{knowledge}" if knowledge else "")},
         {"role": "user", "content": (
-            f"目标平台：{platform or 'Amazon'}\n商品品牌：{brand or '未知'}\n商品标题：{product_name or '未知'}\n\n"
+            f"目标平台：{platform or 'Amazon'}\n商品品牌：{brand or '未知'}\n卖家/店铺：{seller or '未知'}\n"
+            f"商品标题：{product_name or '未知'}\n\n"
             f"【被审查文本（按来源字段）】\n{joined[:4500]}\n\n"
             f"【候选命中】\n{json.dumps(candidates, ensure_ascii=False, indent=1)}"
         )},
     ]
     try:
-        raw = chat(messages, settings)
-    except (httpx.HTTPError, KeyError, json.JSONDecodeError):
+        # 判决任务推理量大：推理型模型 reasoning 与输出共享额度，需更大 max_tokens
+        raw = chat(messages, settings, max_tokens=8192)
+    except (httpx.HTTPError, KeyError, json.JSONDecodeError) as exc:
+        log.warning("adjudicate LLM call failed: %s: %s", type(exc).__name__, exc)
         return None
 
-    parsed = _extract_json(raw)
+    parsed = _extract_json_tolerant(raw)
     if not parsed or not isinstance(parsed.get("reviews"), list):
+        log.warning("adjudicate LLM output unparseable (%d chars)", len(raw))
         return None
+
+    # 判决映射回同组全部 findings
+    rep_to_group: dict[str, list[str]] = {}
+    for f in findings:
+        key = (str(f.get("match") or f["title"]).lower(), str(f.get("source") or ""))
+        for rep in reps:
+            if rep["id"] == f["id"]:
+                rep_to_group.setdefault(rep["id"], [x["id"] for x in groups[key]])
     out: dict[str, dict] = {}
     for item in parsed["reviews"]:
-        if isinstance(item, dict) and item.get("id") and item.get("verdict") in ("violation", "not_violation", "uncertain"):
-            out[str(item["id"])] = item
+        if not isinstance(item, dict) or item.get("verdict") not in ("violation", "not_violation", "uncertain"):
+            continue
+        for fid in rep_to_group.get(str(item.get("id")), [str(item.get("id"))]):
+            out[fid] = item
     return out or None
 
 
@@ -162,6 +228,7 @@ _REWRITE_SYSTEM = (
     "你是跨境电商 listing 合规改写作业。根据审查发现的问题，把原始文案改写为合规版本，"
     "保留卖点与参数，删除或替换全部违规表述（绝对化用语、医疗声称、他人品牌词、"
     "促销价格、联系方式、评论引导等）。多语种文案保持原语种。"
+    "输出务必精简：bullets 不超过 5 条、notes 不超过 4 条、每条不超过 40 字。"
     "只输出 JSON：{\"title\":\"合规标题\",\"bullets\":[\"合规五点1\",\"合规五点2\"],"
     "\"description\":\"合规产品描述\",\"notes\":[\"每处关键修改的说明（中文）\"]}"
 )
@@ -192,11 +259,14 @@ def rewrite_listing(data: dict, findings: list[dict], platform: str, settings: d
         )},
     ]
     try:
-        raw = chat(messages, settings)
-    except (httpx.HTTPError, KeyError, json.JSONDecodeError):
+        # 改写任务输出长：同样给足推理+输出额度
+        raw = chat(messages, settings, max_tokens=8192)
+    except (httpx.HTTPError, KeyError, json.JSONDecodeError) as exc:
+        log.warning("rewrite LLM call failed: %s: %s", type(exc).__name__, exc)
         return None
     parsed = _extract_json(raw)
     if not parsed:
+        log.warning("rewrite LLM output unparseable (%d chars)", len(raw))
         return None
     bullets = parsed.get("bullets")
     return {

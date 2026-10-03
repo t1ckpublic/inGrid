@@ -59,13 +59,24 @@ def review_product(product: dict, platform: str, settings: dict, make_id) -> lis
         findings.extend(rules.scan_text(text, src, make_id))
     findings = rules.dedupe_findings(findings)
 
-    # 2) 自有品牌确定性降级：命中词与商品品牌一致（Samsung 店卖 Galaxy）→ Info
+    # 2) 自有品牌确定性降级：命中词与商品品牌/卖家/官方店一致 → Info
     data = product.get("data") or {}
-    findings = _downgrade_own_brand(findings, str(data.get("brand") or ""), str(data.get("name") or ""))
+    ocr_texts = [str(o.get("text") or "") for o in (product.get("ocr") or [])]
+    findings = _downgrade_own_brand(
+        findings,
+        brand=str(data.get("brand") or ""),
+        product_name=str(data.get("name") or ""),
+        seller=str(data.get("seller") or ""),
+        official_store=bool(data.get("officialStore")),
+        ocr_texts=ocr_texts,
+    )
 
     # 3) LLM 逐条复核（配置了才跑）：来源/语境/商家合理性判决
+    #    ownBrand 已确定性解决，不再重复送审
+    candidates = [f for f in findings if not f.get("ownBrand")]
     verdicts = llm.adjudicate_findings(
-        texts, findings, str(data.get("name") or ""), str(data.get("brand") or ""), platform, settings
+        texts, candidates, str(data.get("name") or ""), str(data.get("brand") or ""),
+        platform, settings, seller=str(data.get("seller") or ""),
     )
     if verdicts:
         findings = _apply_verdicts(findings, verdicts)
@@ -94,34 +105,101 @@ def _word_gap(text: str, a: str, b: str) -> int | None:
     return min(abs(i - j) for i in pos_a for j in pos_b)
 
 
-def _downgrade_own_brand(findings: list[dict], brand: str, product_name: str = "") -> list[dict]:
+# 品牌家族：母公司/品牌 ↔ 旗下产品线（覆盖敏感词库第四类的高频品牌）
+_BRAND_FAMILY = {
+    "microsoft": {"xbox", "surface", "windows"},
+    "apple": {"iphone", "ipad", "macbook", "imac", "airpods", "apple watch", "ios"},
+    "samsung": {"galaxy", "note", "bixby"},
+    "google": {"pixel", "android", "nest", "chromecast"},
+    "sony": {"playstation", "walkman", "bravia"},
+    "nintendo": {"mario", "zelda", "splatoon", "switch"},
+    "disney": {"marvel", "star wars", "pixar", "mickey mouse", "spider-man"},
+    "meta": {"facebook", "instagram", "whatsapp", "oculus"},
+    "nike": {"jordan", "air force", "air max", "swoosh"},
+    "adidas": {"yeezy", "stan smith", "superstar"},
+    "amazon": {"kindle", "alexa", "fire tv", "echo"},
+    "lego": {"lego"},
+    "pokemon": {"pokémon", "pikachu"},
+    "sanrio": {"hello kitty", "doraemon"},
+}
+
+# 授权/官方证据词（OCR 图片文字中与品牌词共现即视为授权线索）
+_AUTH_WORDS = ("授权", "官方", "旗舰", "正品", "authorized", "official", "licensed", "genuine")
+
+
+def _family_of(term_key: str) -> set[str]:
+    """返回 term 所属品牌家族的全部成员 key（含自身）。"""
+    for parent, children in _BRAND_FAMILY.items():
+        members = {parent, *children}
+        keys = {re.sub(r"[^\w一-鿿]", "", m.lower()) for m in members}
+        if term_key in keys:
+            return keys
+    return {term_key}
+
+
+def _related_to_brand(match_key: str, brand_key: str) -> bool:
+    """命中词与品牌是否相关：直接一致，或同属一个品牌家族。"""
+    if not match_key or not brand_key:
+        return False
+    if match_key in brand_key or brand_key in match_key:
+        return True
+    family = _family_of(match_key)
+    return brand_key in family
+
+
+def _ocr_shows_authorization(match: str, ocr_texts: list[str]) -> bool:
+    """OCR 图片文字中品牌词与授权词共现 → 授权线索（如店铺介绍图显露 Xbox 授权）。"""
+    if not match:
+        return False
+    for text in ocr_texts:
+        if not text:
+            continue
+        low = text.lower()
+        if match.lower() in low and any(w in text or w.lower() in low for w in _AUTH_WORDS):
+            return True
+    return False
+
+
+def _downgrade_own_brand(
+    findings: list[dict],
+    brand: str,
+    product_name: str = "",
+    seller: str = "",
+    official_store: bool = False,
+    ocr_texts: list[str] | None = None,
+) -> list[dict]:
     """自有品牌命中降级（确定性规则，无需 LLM）：
-    - 命中词与品牌名一致（Samsung → Samsung）
+    - 命中词与品牌名/卖家名一致，或同属品牌家族（Microsoft 店卖 Xbox、Apple 店卖 AirPods）
     - 品牌名与命中词在标题中相邻（三星 Galaxy Tab → Galaxy 属品牌产品线）
+    - 官方店（byline 含 official/旗舰/官方/自营）且命中词与品牌家族相关
+    - OCR 图片文字显示品牌授权信息（授权/官方/旗舰/authorized…与命中词共现）
     """
     brand_key = re.sub(r"[^\w一-鿿]", "", brand.lower())
-    if len(brand_key) < 2:
+    seller_key = re.sub(r"[^\w一-鿿]", "", seller.lower())
+    identities = [k for k in (brand_key, seller_key) if len(k) >= 2]
+    if not identities and not official_store:
         return findings
     out = []
     for f in findings:
         match = str(f.get("match") or "")
         match_key = re.sub(r"[^\w一-鿿]", "", match.lower())
-        is_own = False
+        reason = ""
         if f.get("category") == "IP / Trademark" and match_key:
-            if match_key in brand_key or brand_key in match_key:
-                is_own = True
-            elif product_name and brand.lower() in product_name.lower():
+            if any(_related_to_brand(match_key, k) for k in identities):
+                reason = f"命中词“{match}”与商品品牌/卖家「{brand or seller}」一致或同属品牌家族，属品牌方/产品线正当使用"
+            elif product_name and brand and brand.lower() in product_name.lower():
                 gap = _word_gap(product_name, brand, match)
-                # 品牌与命中词同现标题且词距 ≤3（如 Samsung Galaxy Tab）
-                is_own = gap is not None and gap <= 3
-        if is_own:
+                if gap is not None and gap <= 3:
+                    reason = f"命中词“{match}”与品牌「{brand}」在标题中相邻（词距 {gap}），属品牌产品线正当使用"
+            elif official_store and any(_related_to_brand(match_key, k) for k in identities):
+                reason = f"店铺为官方店（{seller or brand}），命中词“{match}”属品牌方正当使用"
+            elif _ocr_shows_authorization(match, ocr_texts or []):
+                reason = f"图片文字显示「{match}」授权/官方信息，初步判定为授权使用"
+        if reason:
             f = {
                 **f,
                 "severity": "Info",
-                "description": (
-                    f"命中词“{match}”与商品自有品牌「{brand}」一致（品牌方/产品线正当使用），"
-                    "非侵权宣传。"
-                ),
+                "description": reason + "。",
                 "recommendation": "无需处理；若非品牌授权店铺销售，请提供授权证明。",
                 "status": "Reviewed",
                 "ownBrand": True,
