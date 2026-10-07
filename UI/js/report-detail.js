@@ -176,18 +176,23 @@
   function renderExact(detail) {
     var task = detail.task;
     var p = detail.products[0];
+    /* 标题优先显示商品名，抽取失败时退回目标链接 */
+    var productName = (p && p.data && p.data.name && p.data.name !== p.url) ? p.data.name
+      : (p && p.name && p.name !== p.url) ? p.name : '';
+    var headline = productName || task.target || '—';
     var html = '';
     html += '<div class="card">' +
       '<div class="card-head"><div class="stack"><span class="meta">' + t('Scan Information') + '</span>' +
-      '  <span class="section-title mono" style="word-break:break-all">' + ui.esc(task.target || '\u2014') + '</span></div>' +
+      '  <span class="section-title">' + ui.esc(headline) + '</span></div>' +
       '  ' + ui.statusBadge(task.status) + '</div>' +
       '<hr class="hr">' +
       '<div class="kv">' +
       '  <div class="kv-item"><span class="kv-key">' + t('Scan Type') + '</span><span class="kv-val">' + t('Exact') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(task.status) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(t(task.status)) + '</span></div>' +
+      '  <div class="kv-item full"><span class="kv-key">' + t('URL') + '</span><span class="kv-val mono">' + ui.esc(task.target || '—') + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Start Time') + '</span><span class="kv-val">' + ui.fmtTime(task.startedAt) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('End Time') + '</span><span class="kv-val">' + ui.fmtTime(task.finishedAt) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Duration') + '</span><span class="kv-val">' + (task.startedAt && task.finishedAt ? ui.fmtDuration(task.finishedAt - task.startedAt) : '\u2014') + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Duration') + '</span><span class="kv-val">' + (task.startedAt && task.finishedAt ? ui.fmtDuration(task.finishedAt - task.startedAt) : '—') + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Findings') + '</span><span class="kv-val num">' + (task.findingsCount || 0) + '</span></div>' +
       '</div></div>';
 
@@ -218,7 +223,7 @@
       '  <div class="kv-item"><span class="kv-key">' + t('Scan Type') + '</span><span class="kv-val">' + t('Search') + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(task.platform || '\u2014') + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Keyword') + '</span><span class="kv-val">' + ui.esc(task.keyword || '\u2014') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(task.status) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(t(task.status)) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Start Time') + '</span><span class="kv-val">' + ui.fmtTime(task.startedAt) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('End Time') + '</span><span class="kv-val">' + ui.fmtTime(task.finishedAt) + '</span></div>' +
       '</div></div>';

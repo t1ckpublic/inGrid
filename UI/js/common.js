@@ -155,6 +155,30 @@
     if (window.lucide) lucide.createIcons();
   }
 
+  /* ---- Sidebar collapse ---- */
+  var SIDEBAR_KEY = 'ccs-sidebar-collapsed';
+
+  function applySidebar(collapsed) {
+    var app = document.querySelector('.app');
+    var btn = document.getElementById('sidebar-toggle');
+    if (!app) return;
+    app.classList.toggle('sidebar-collapsed', collapsed);
+    if (btn) btn.setAttribute('aria-label', collapsed ? t('Expand sidebar') : t('Collapse sidebar'));
+  }
+
+  function initSidebar() {
+    var btn = document.getElementById('sidebar-toggle');
+    if (!btn) return;
+    var collapsed = false;
+    try { collapsed = localStorage.getItem(SIDEBAR_KEY) === '1'; } catch (e) {}
+    applySidebar(collapsed);
+    btn.addEventListener('click', function () {
+      collapsed = !document.querySelector('.app').classList.contains('sidebar-collapsed');
+      try { localStorage.setItem(SIDEBAR_KEY, collapsed ? '1' : '0'); } catch (e) {}
+      applySidebar(collapsed);
+    });
+  }
+
   window.CP = window.CP || {};
   window.CP.ui = {
     esc: esc, fmtTime: fmtTime, fmtAgo: fmtAgo, fmtDuration: fmtDuration,
@@ -165,4 +189,5 @@
 
   initTheme();
   injectThemeToggle();
+  initSidebar();
 })();

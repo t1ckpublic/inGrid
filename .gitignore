@@ -8,6 +8,7 @@ desktop.ini
 *.swo
 .trae/
 trae-library/
+up.bat
 
 # ============ 日志与临时文件 ============
 *.log

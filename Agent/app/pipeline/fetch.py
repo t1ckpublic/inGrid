@@ -161,6 +161,11 @@ _IMAGE_DENY = re.compile(
 # 避免把同一张商品图按不同分辨率当多张下载。
 _AMAZON_SIZE = re.compile(r"\._[^./]+_\.(jpg|jpeg|png|webp)$", re.I)
 
+# 亚马逊完整画廊：页面 JS（ImageBlockATF / colorImages）按陈列顺序列出每张商品图的
+# "hiRes"（无高清时只有 "large"）原图 URL；视频条目为 "hiRes":null，正则天然跳过。
+_AMAZON_HIRES = re.compile(r'"hiRes"\s*:\s*"(https?://[^"]+\.(?:jpg|jpeg|png|webp))"', re.I)
+_AMAZON_LARGE = re.compile(r'"large"\s*:\s*"(https?://[^"]+\.(?:jpg|jpeg|png|webp))"', re.I)
+
 
 def _image_key(url: str) -> str:
     """图片 URL 唯一键：去 query/fragment，并折叠亚马逊尺寸标记。"""
@@ -483,6 +488,14 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     parser.feed(html[:800_000])
     b = parser.buckets
 
+    # 亚马逊画廊补全：<img> 只能抓到主图（缩略图小尺寸被 _IMAGE_DENY 过滤），
+    # 完整商品图集在页面 JS 的 "hiRes" 字段里，按陈列顺序补齐；
+    # 仅当 hiRes 为空才回退 "large"（页面其它模块也带 "large"，避免串入无关商品图）
+    if (profile or {}).get("name") == "amazon":
+        gallery = _AMAZON_HIRES.findall(html) or _AMAZON_LARGE.findall(html)
+        for u in gallery:
+            parser._push_image(u)
+
     node = _first_product_node(parser.json_ld) or {}
     offers = node.get("offers") if isinstance(node.get("offers"), dict) else {}
 
@@ -540,7 +553,7 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
         "specs": [],
         "images": len(parser.images),
         "pageText": page_text,
-        "imageUrls": parser.images[:4],
+        "imageUrls": parser.images[:12],
         "platformProfile": (profile or {}).get("name", "generic"),
     }
 

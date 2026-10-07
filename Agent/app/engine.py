@@ -137,7 +137,7 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
             elif name == "Image extraction":
                 rec["_images"] = []
                 rec["_imageFiles"] = []
-                for url in rec["_extracted"].pop("imageUrls", [])[:4]:
+                for url in rec["_extracted"].pop("imageUrls", [])[:12]:
                     blob = fetch.download_image(url)
                     # 真实图片 + OCR 预过滤（剔除图标/小图，仅商品介绍图进入 OCR）
                     if blob and ocr.is_image_bytes(blob) and ocr.passes_ocr_prefilter(blob):
@@ -250,7 +250,7 @@ def _analyze_product(task: dict, product: dict, settings: dict, stop: threading.
                 return
             image_blobs = []
             image_files = []
-            for url in extracted.pop("imageUrls", [])[:3]:
+            for url in extracted.pop("imageUrls", [])[:6]:
                 blob = fetch.download_image(url)
                 if blob and ocr.is_image_bytes(blob) and ocr.passes_ocr_prefilter(blob):
                     image_files.append(ocr.save_image(product["id"], len(image_blobs), blob))

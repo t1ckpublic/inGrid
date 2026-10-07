@@ -59,10 +59,15 @@ class TestIn(BaseModel):
 
 def _summary(rec: dict) -> dict:
     task, products = rec["task"], rec["productList"]
+    # 商品名：抽取成功后 product.name 会被更新为真实标题；未抽取时退回目标 URL
+    product_name = ""
+    if products:
+        candidate = products[0].get("name") or ""
+        product_name = candidate if candidate and candidate != products[0].get("url") else ""
     return {
         "id": task["id"], "type": task["type"], "status": task["status"],
         "target": task.get("target"), "platform": task.get("platform"),
-        "keyword": task.get("keyword"),
+        "keyword": task.get("keyword"), "productName": product_name,
         "createdAt": task.get("createdAt"), "startedAt": task.get("startedAt"),
         "finishedAt": task.get("finishedAt"), "progress": task.get("progress", 0),
         "productCount": len(products),
@@ -134,7 +139,7 @@ def create_search_scan(body: SearchScanIn) -> dict:
 
 @app.get("/api/scans")
 def list_scans() -> list[dict]:
-    return [rec["task"] for rec in db.list_records()]
+    return [_summary(rec) for rec in db.list_records()]
 
 
 @app.get("/api/scans/{task_id}")

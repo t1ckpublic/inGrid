@@ -36,8 +36,17 @@
   }
 
   function targetCell(r) {
-    if (r.type === 'exact') return '<div class="cell-main"><span class="cell-title mono">' + ui.esc(r.target || '\u2014') + '</span><span class="cell-sub">' + ui.esc(r.id) + '</span></div>';
-    return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.keyword || '\u2014') + '</span><span class="cell-sub">' + ui.esc(r.id) + '</span></div>';
+    if (r.type === 'exact') {
+      /* 优先商品名；抽取失败（无名称）时退回显示链接；长 URL 单行截断防止撑破表格 */
+      var label = r.productName || r.target || '—';
+      var titleHtml = r.productName
+        ? '<span class="cell-title">' + ui.esc(label) + '</span>'
+        : '<span class="cell-title mono truncate" style="max-width:280px;display:inline-block" title="' + ui.esc(label) + '">' + ui.esc(label) + '</span>';
+      var sub = r.productName ? r.target : r.id;
+      return '<div class="cell-main">' + titleHtml +
+        '<span class="cell-sub mono truncate" style="max-width:280px;display:inline-block">' + ui.esc(sub || '') + '</span></div>';
+    }
+    return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.keyword || '—') + '</span><span class="cell-sub">' + ui.esc(r.id) + '</span></div>';
   }
 
   function render() {

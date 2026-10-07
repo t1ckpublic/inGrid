@@ -11,8 +11,12 @@
   var ZH = {
     /* sidebar */
     'Scan': '扫描',
+    'New': '新建',
+    'Projects': '项目',
     'Reports': '报告',
     'Settings': '设置',
+    'Collapse sidebar': '折叠侧栏',
+    'Expand sidebar': '展开侧栏',
     'Operations': '运营',
     'System': '系统',
     'Engine Status': '引擎状态',
@@ -178,6 +182,19 @@
     'Run Review': '运行审查',
     'Product Detail': '商品详情',
     'Product inspection': '商品核查',
+    /* ---- 项目页 / 新建页 ---- */
+    'Scan Tasks': '扫描任务',
+    'Running status': '运行状况',
+    'Live status of every scan task': '每个扫描任务的实时状态',
+    'Every scan you launch lands here. Open its report from the right side when it finishes.': '发起的每个扫描都会出现在这里，完成后可从右侧打开报告。',
+    'Create a scan here — progress is tracked on the Projects page': '在此发起扫描 — 进度请在项目页查看',
+    'Exact scans analyze a single product URL. Search scans crawl a marketplace keyword across multiple pages. Scans run in parallel — this form stays available.': '精确扫描分析单个商品 URL；搜索扫描按关键词跨页抓取平台商品。扫描并行运行，表单保持可用。',
+    'View Projects': '查看项目',
+    'scan(s) running — track progress on the Projects page': '个扫描进行中 — 前往项目页查看进度',
+    'Scan started': '扫描已启动',
+    'Failed to start scan': '启动扫描失败',
+    'No scans yet — launch one from the New page': '还没有扫描任务 — 去「新建」页发起一个',
+    'tasks': '个任务',
     /* ---- 扫描阶段（后端返回英文名） ---- */
     'URL validation': 'URL 校验',
     'Page discovery': '页面发现',
