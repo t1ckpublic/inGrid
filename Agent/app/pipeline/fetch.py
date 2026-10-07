@@ -156,6 +156,17 @@ _IMAGE_DENY = re.compile(
     re.I,
 )
 
+# 亚马逊同图多分辨率：data-a-dynamic-image 给同一张图列多个尺寸
+# （._AC_UL320_ / ._SL1500_ / ._SX466_ / ._SR160,320_ 等），折叠尺寸标记后得到同一基名，
+# 避免把同一张商品图按不同分辨率当多张下载。
+_AMAZON_SIZE = re.compile(r"\._[^./]+_\.(jpg|jpeg|png|webp)$", re.I)
+
+
+def _image_key(url: str) -> str:
+    """图片 URL 唯一键：去 query/fragment，并折叠亚马逊尺寸标记。"""
+    clean = url.split("?")[0].split("#")[0]
+    return _AMAZON_SIZE.sub(r".\1", clean)
+
 _BOILER_SENT = [p.lower() for p in _CHROME_PHRASES]
 
 
@@ -237,6 +248,7 @@ class _ProductParser(HTMLParser):
         self.h1: list[str] = []
         self.list_items: list[str] = []
         self.images: list[str] = []
+        self._image_keys: set[str] = set()
         self.text_parts: list[str] = []
         # 平台桶
         self.buckets: dict[str, list[str]] = {"title": [], "price": [], "bullets": [], "desc": [], "brand": [], "seller": [], "page": []}
@@ -318,8 +330,13 @@ class _ProductParser(HTMLParser):
     def _push_image(self, url: str):
         if url.startswith("data:") or _IMAGE_DENY.search(url):
             return
-        if re.search(r"\.(png|jpe?g|webp)(\?|$)", url, re.I) and url not in self.images:
-            self.images.append(url)
+        if not re.search(r"\.(png|jpe?g|webp)(\?|$)", url, re.I):
+            return
+        key = _image_key(url)
+        if key in self._image_keys:
+            return  # 同图不同分辨率/尺寸：只保留第一次（即最大分辨率）
+        self._image_keys.add(key)
+        self.images.append(url)
 
     def handle_endtag(self, tag: str):
         if self._stack:

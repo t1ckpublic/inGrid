@@ -9,6 +9,11 @@
 
   function el(id) { return ui.byId(id); }
 
+  function t(k) {
+    var i18n = window.CP.i18n;
+    return (i18n && i18n.t) ? i18n.t(k) : k;
+  }
+
   var taskId = new URLSearchParams(window.location.search).get('id');
 
   function findingCard(f) {
@@ -22,16 +27,16 @@
       '<p class="finding-body" style="margin:0">' + ui.esc(f.description) + '</p>' +
       '<div class="evidence">' + ui.esc(f.evidence) + '</div>' +
       '<div class="kv">' +
-      '  <div class="kv-item"><span class="kv-key">Regulation</span><span class="kv-val">' + ui.esc(f.regulation) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">Source</span><span class="kv-val mono">' + ui.esc(f.source) + '</span></div>' +
-      '  <div class="kv-item full"><span class="kv-key">Recommendation</span><span class="kv-val">' + ui.esc(f.recommendation) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Regulation') + '</span><span class="kv-val">' + ui.esc(f.regulation) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Source') + '</span><span class="kv-val mono">' + ui.esc(f.source) + '</span></div>' +
+      '  <div class="kv-item full"><span class="kv-key">' + t('Recommendation') + '</span><span class="kv-val">' + ui.esc(f.recommendation) + '</span></div>' +
       '</div>' +
       '</div>';
   }
 
   function renderFindings(findings) {
     if (!findings || !findings.length) {
-      return '<div class="empty"><i class="ic ic-lg" data-lucide="shield-check"></i><span>No compliance findings</span></div>';
+      return '<div class="empty"><i class="ic ic-lg" data-lucide="shield-check"></i><span>' + t('No compliance findings') + '</span></div>';
     }
     var html = '<div class="stack">';
     for (var i = 0; i < findings.length; i++) html += findingCard(findings[i]);
@@ -114,17 +119,17 @@
     }
     return '' +
       '<div class="card">' +
-      '  <div class="card-head"><div class="stack"><span class="meta">Product Information</span>' +
+      '  <div class="card-head"><div class="stack"><span class="meta">' + t('Product Information') + '</span>' +
       '    <span class="section-title">' + ui.esc(d.name || p.name) + '</span>' +
       '    <span class="subtitle">' + ui.esc(d.brand || '') + ' \u00b7 ' + ui.esc(d.sku || '') + '</span></div>' +
       '    <div class="flex items-center gap-2">' + ui.statusBadge(p.status) + ui.riskBadge(p.riskLevel) + '</div>' +
       '  </div>' +
       '  <hr class="hr">' +
       '  <div class="kv">' +
-      '    <div class="kv-item"><span class="kv-key">Price</span><span class="kv-val mono num">' + ui.esc(d.price || '\u2014') + '</span></div>' +
-      '    <div class="kv-item"><span class="kv-key">Platform</span><span class="kv-val">' + ui.esc(p.platform || '\u2014') + '</span></div>' +
-      '    <div class="kv-item full"><span class="kv-key">URL</span><span class="kv-val mono">' + ui.esc(p.url) + '</span></div>' +
-      '    <div class="kv-item full"><span class="kv-key">Description</span><span class="kv-val">' + ui.esc(d.description || '') + '</span></div>' +
+      '    <div class="kv-item"><span class="kv-key">' + t('Price') + '</span><span class="kv-val mono num">' + ui.esc(d.price || '\u2014') + '</span></div>' +
+      '    <div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(p.platform || '\u2014') + '</span></div>' +
+      '    <div class="kv-item full"><span class="kv-key">' + t('URL') + '</span><span class="kv-val mono">' + ui.esc(p.url) + '</span></div>' +
+      '    <div class="kv-item full"><span class="kv-key">' + t('Description') + '</span><span class="kv-val">' + ui.esc(d.description || '') + '</span></div>' +
       '  </div>' +
       '  <div class="summary-strip mt-2">' +
       (d.bullets || []).map(function (b) { return '<span class="tag">' + ui.esc(b) + '</span>'; }).join('') +
@@ -145,7 +150,7 @@
       ? '<span class="tag"><i class="ic ic-sm" data-lucide="sparkles"></i> LLM ' + ui.esc('\u751f\u6210') + '</span>'
       : '<span class="tag"><i class="ic ic-sm" data-lucide="wrench"></i> Rules ' + ui.esc('\u751f\u6210') + '</span>';
     var html = '<div class="card">' +
-      '<div class="card-head"><div class="stack"><span class="meta">Revision Suggestions</span>' +
+      '<div class="card-head"><div class="stack"><span class="meta">' + t('Revision Suggestions') + '</span>' +
       '  <span class="section-title">AI \u5ba1\u6838\u4fee\u6539\u610f\u89c1</span>' +
       '  <span class="subtitle">\u57fa\u4e8e\u5ba1\u67e5\u53d1\u73b0\u751f\u6210\u7684\u5408\u89c4\u6539\u5199\u7248\u672c\uff0c\u53ef\u76f4\u63a5\u66ff\u6362\u4e0a\u67b6\u6587\u6848</span></div>' +
       engineTag + '</div><hr class="hr"><div class="stack">';
@@ -169,76 +174,76 @@
 
   /* ---------- exact report ---------- */
   function renderExact(detail) {
-    var t = detail.task;
+    var task = detail.task;
     var p = detail.products[0];
     var html = '';
     html += '<div class="card">' +
-      '<div class="card-head"><div class="stack"><span class="meta">Scan Information</span>' +
-      '  <span class="section-title mono" style="word-break:break-all">' + ui.esc(t.target || '\u2014') + '</span></div>' +
-      '  ' + ui.statusBadge(t.status) + '</div>' +
+      '<div class="card-head"><div class="stack"><span class="meta">' + t('Scan Information') + '</span>' +
+      '  <span class="section-title mono" style="word-break:break-all">' + ui.esc(task.target || '\u2014') + '</span></div>' +
+      '  ' + ui.statusBadge(task.status) + '</div>' +
       '<hr class="hr">' +
       '<div class="kv">' +
-      '  <div class="kv-item"><span class="kv-key">Scan Type</span><span class="kv-val">Exact</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">Status</span><span class="kv-val">' + ui.esc(t.status) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">Start Time</span><span class="kv-val">' + ui.fmtTime(t.startedAt) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">End Time</span><span class="kv-val">' + ui.fmtTime(t.finishedAt) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">Duration</span><span class="kv-val">' + (t.startedAt && t.finishedAt ? ui.fmtDuration(t.finishedAt - t.startedAt) : '\u2014') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">Findings</span><span class="kv-val num">' + (t.findingsCount || 0) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Scan Type') + '</span><span class="kv-val">' + t('Exact') + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(task.status) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Start Time') + '</span><span class="kv-val">' + ui.fmtTime(task.startedAt) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('End Time') + '</span><span class="kv-val">' + ui.fmtTime(task.finishedAt) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Duration') + '</span><span class="kv-val">' + (task.startedAt && task.finishedAt ? ui.fmtDuration(task.finishedAt - task.startedAt) : '\u2014') + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Findings') + '</span><span class="kv-val num">' + (task.findingsCount || 0) + '</span></div>' +
       '</div></div>';
 
     if (p) {
       html += '<hr class="hr">' + renderProductInfo(p);
-      if (visibleOcr(p).length) html += '<hr class="hr">' + sectionTitle('scan-line', 'OCR Results') + renderOcr(p);
+      if (visibleOcr(p).length) html += '<hr class="hr">' + sectionTitle('scan-line', t('OCR Results')) + renderOcr(p);
     }
-    html += '<hr class="hr">' + sectionTitle('shield-alert', 'Findings') + renderFindings(detail.findings);
+    html += '<hr class="hr">' + sectionTitle('shield-alert', t('Findings')) + renderFindings(detail.findings);
     if (p && p.rewrite) html += '<hr class="hr">' + renderRewrite(p.rewrite);
     return html;
   }
 
   /* ---------- search report ---------- */
   function renderSearch(detail) {
-    var t = detail.task;
-    var d = t.discovery || {};
+    var task = detail.task;
+    var d = task.discovery || {};
     var ss = detail.scanStats || {};
     var fs = detail.findingsStats || {};
     var sev = ['Critical', 'High', 'Medium', 'Low', 'Info'];
 
     var html = '';
     html += '<div class="card">' +
-      '<div class="card-head"><div class="stack"><span class="meta">Scan Information</span>' +
-      '  <span class="section-title">' + ui.esc(t.platform || '') + ' \u00b7 \u201c' + ui.esc(t.keyword || '') + '\u201d</span></div>' +
-      '  ' + ui.statusBadge(t.status) + '</div>' +
+      '<div class="card-head"><div class="stack"><span class="meta">' + t('Scan Information') + '</span>' +
+      '  <span class="section-title">' + ui.esc(task.platform || '') + ' \u00b7 \u201c' + ui.esc(task.keyword || '') + '\u201d</span></div>' +
+      '  ' + ui.statusBadge(task.status) + '</div>' +
       '<hr class="hr">' +
       '<div class="kv">' +
-      '  <div class="kv-item"><span class="kv-key">Scan Type</span><span class="kv-val">Search</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">Platform</span><span class="kv-val">' + ui.esc(t.platform || '\u2014') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">Keyword</span><span class="kv-val">' + ui.esc(t.keyword || '\u2014') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">Status</span><span class="kv-val">' + ui.esc(t.status) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">Start Time</span><span class="kv-val">' + ui.fmtTime(t.startedAt) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">End Time</span><span class="kv-val">' + ui.fmtTime(t.finishedAt) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Scan Type') + '</span><span class="kv-val">' + t('Search') + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(task.platform || '\u2014') + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Keyword') + '</span><span class="kv-val">' + ui.esc(task.keyword || '\u2014') + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(task.status) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Start Time') + '</span><span class="kv-val">' + ui.fmtTime(task.startedAt) + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('End Time') + '</span><span class="kv-val">' + ui.fmtTime(task.finishedAt) + '</span></div>' +
       '</div></div>';
 
     html += '<hr class="hr"><div class="grid-3">' +
-      '<div class="stat-card"><span class="meta">Search pages</span><span class="metric-value num">' + (d.searchPages || 0) + '</span></div>' +
-      '<div class="stat-card"><span class="meta">Discovered</span><span class="metric-value num">' + (d.productsDiscovered || 0) + '</span></div>' +
-      '<div class="stat-card"><span class="meta">Duplicates / Invalid</span><span class="metric-value num">' + (d.duplicates || 0) + ' / ' + (d.invalidResults || 0) + '</span></div>' +
+      '<div class="stat-card"><span class="meta">' + t('Search pages') + '</span><span class="metric-value num">' + (d.searchPages || 0) + '</span></div>' +
+      '<div class="stat-card"><span class="meta">' + t('Discovered') + '</span><span class="metric-value num">' + (d.productsDiscovered || 0) + '</span></div>' +
+      '<div class="stat-card"><span class="meta">' + t('Duplicates / Invalid') + '</span><span class="metric-value num">' + (d.duplicates || 0) + ' / ' + (d.invalidResults || 0) + '</span></div>' +
       '</div>';
 
     html += '<hr class="hr"><div class="grid-3">' +
-      '<div class="stat-card"><span class="meta">Completed</span><span class="metric-value num">' + (ss.completed || 0) + '</span></div>' +
-      '<div class="stat-card"><span class="meta">Scanning</span><span class="metric-value num">' + (ss.scanning || 0) + '</span></div>' +
-      '<div class="stat-card"><span class="meta">Pending / Failed</span><span class="metric-value num">' + (ss.pending || 0) + ' / ' + (ss.failed || 0) + '</span></div>' +
+      '<div class="stat-card"><span class="meta">' + t('Completed') + '</span><span class="metric-value num">' + (ss.completed || 0) + '</span></div>' +
+      '<div class="stat-card"><span class="meta">' + t('Scanning') + '</span><span class="metric-value num">' + (ss.scanning || 0) + '</span></div>' +
+      '<div class="stat-card"><span class="meta">' + t('Pending / Failed') + '</span><span class="metric-value num">' + (ss.pending || 0) + ' / ' + (ss.failed || 0) + '</span></div>' +
       '</div>';
 
-    html += '<hr class="hr">' + sectionTitle('shield-alert', 'Findings by Severity');
+    html += '<hr class="hr">' + sectionTitle('shield-alert', t('Findings by Severity'));
     var chips = '';
     for (var s = 0; s < sev.length; s++) {
-      chips += '<span class="badge ' + (sev[s] === 'Critical' ? 'badge-crit' : sev[s] === 'High' ? 'badge-high' : sev[s] === 'Medium' ? 'badge-med' : sev[s] === 'Low' ? 'badge-low' : 'badge-sevinfo') + '">' + sev[s] + ' <b class="num">' + (fs[sev[s]] || 0) + '</b></span>';
+      chips += '<span class="badge ' + (sev[s] === 'Critical' ? 'badge-crit' : sev[s] === 'High' ? 'badge-high' : sev[s] === 'Medium' ? 'badge-med' : sev[s] === 'Low' ? 'badge-low' : 'badge-sevinfo') + '">' + t(sev[s]) + ' <b class="num">' + (fs[sev[s]] || 0) + '</b></span>';
     }
     html += '<div class="summary-strip">' + chips + '</div>';
 
     // product list
-    html += '<hr class="hr">' + sectionTitle('package', 'Discovered Products');
+    html += '<hr class="hr">' + sectionTitle('package', t('Discovered Products'));
     var rows = '';
     for (var i = 0; i < detail.products.length; i++) {
       var p = detail.products[i];
@@ -250,7 +255,7 @@
         '<td class="num">' + (p.findingCount || 0) + '</td>' +
         '</tr>';
     }
-    html += '<div class="table-wrap"><table class="table"><thead><tr><th>Product</th><th>URL</th><th>Status</th><th>Risk</th><th>Findings</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    html += '<div class="table-wrap"><table class="table"><thead><tr><th>' + t('Product') + '</th><th>' + t('URL') + '</th><th>' + t('Status') + '</th><th>' + t('Risk') + '</th><th>' + t('Findings') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 
     return html;
   }

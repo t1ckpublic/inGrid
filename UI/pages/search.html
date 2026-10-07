@@ -1187,9 +1187,9 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
         <div class="card" id="quick-review">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">Quick Review</span>
+              <span class="meta" data-i18n="Quick Review">Quick Review</span>
               <span class="section-title">文本直审 · 敏感词与合规快检</span>
-              <span class="subtitle">Paste a title / bullets / description / ad copy (any language) and run the rule engine + optional LLM/RAG review instantly.</span>
+              <span class="subtitle" data-i18n="Paste a title / bullets / description / ad copy (any language) and run the rule engine + optional LLM/RAG review instantly.">Paste a title / bullets / description / ad copy (any language) and run the rule engine + optional LLM/RAG review instantly.</span>
             </div>
           </div>
           <hr class="hr">
@@ -1200,12 +1200,12 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
                 <textarea class="textarea" id="review-text" placeholder="e.g. BEST #1 wireless charger, cures insomnia, FDA approved, 最好用第一名…"></textarea>
               </div>
               <div class="field">
-                <label class="label" for="review-platform">Platform</label>
+                <label class="label" for="review-platform" data-i18n="Platform">Platform</label>
                 <select class="select" id="review-platform"></select>
               </div>
             </div>
             <div>
-              <button type="submit" class="btn btn-primary" id="btn-review"><i class="ic" data-lucide="shield-check"></i> Run Review</button>
+              <button type="submit" class="btn btn-primary" id="btn-review"><i class="ic" data-lucide="shield-check"></i> <span data-i18n="Run Review">Run Review</span></button>
             </div>
           </form>
           <div id="review-result" class="stack mt-3 hidden"></div>

@@ -11,11 +11,16 @@
 
   function el(id) { return ui.byId(id); }
 
-  function typeLabel(t) { return t === 'exact' ? 'Exact' : 'Search'; }
-  function typeBadge(t) {
-    return t === 'exact'
-      ? '<span class="tag"><i class="ic ic-sm" data-lucide="link-2"></i> Exact</span>'
-      : '<span class="tag"><i class="ic ic-sm" data-lucide="search"></i> Search</span>';
+  function t(k) {
+    var i18n = window.CP.i18n;
+    return (i18n && i18n.t) ? i18n.t(k) : k;
+  }
+
+  function typeLabel(type) { return type === 'exact' ? t('Exact') : t('Search'); }
+  function typeBadge(type) {
+    return type === 'exact'
+      ? '<span class="tag"><i class="ic ic-sm" data-lucide="link-2"></i> ' + t('Exact') + '</span>'
+      : '<span class="tag"><i class="ic ic-sm" data-lucide="search"></i> ' + t('Search') + '</span>';
   }
 
   function filtered() {
@@ -39,7 +44,7 @@
     var rows = filtered();
     var body = '';
     if (!rows.length) {
-      body = '<div class="empty" style="grid-column:1/-1"><i class="ic ic-lg" data-lucide="file-text"></i><span>No reports match your filters</span></div>';
+      body = '<div class="empty" style="grid-column:1/-1"><i class="ic ic-lg" data-lucide="file-text"></i><span>' + t('No reports match your filters') + '</span></div>';
     } else {
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
@@ -52,15 +57,15 @@
           '<td class="num">' + (r.productCount || 0) + '</td>' +
           '<td class="num">' + (r.completedCount || 0) + '</td>' +
           '<td class="num">' + (r.findingCount || 0) + '</td>' +
-          '<td class="text-right"><button class="icon-btn danger" data-del="' + ui.esc(r.id) + '" aria-label="Delete report"><i class="ic" data-lucide="trash-2"></i></button></td>' +
+          '<td class="text-right"><button class="icon-btn danger" data-del="' + ui.esc(r.id) + '" aria-label="' + t('Delete report') + '"><i class="ic" data-lucide="trash-2"></i></button></td>' +
           '</tr>';
       }
     }
     var html = '<div class="table-wrap"><table class="table"><thead><tr>' +
-      '<th>Type</th><th>Target / Keyword</th><th>Platform</th><th>Status</th><th>Created</th><th>Products</th><th>Done</th><th>Findings</th><th></th>' +
+      '<th>' + t('Type') + '</th><th>' + t('Target / Keyword') + '</th><th>' + t('Platform') + '</th><th>' + t('Status') + '</th><th>' + t('Created') + '</th><th>' + t('Products') + '</th><th>' + t('Done') + '</th><th>' + t('Findings') + '</th><th></th>' +
       '</tr></thead><tbody>' + body + '</tbody></table></div>';
     el('table').innerHTML = html;
-    el('count').textContent = rows.length + ' report' + (rows.length === 1 ? '' : 's');
+    el('count').textContent = rows.length + ' ' + t('reports');
     ui.refreshIcons();
   }
 
@@ -71,7 +76,7 @@
 
   async function del(id) {
     await reports.deleteReport(id);
-    ui.toast('Report deleted');
+    ui.toast(t('Report deleted'));
     load();
   }
 

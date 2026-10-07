@@ -18,6 +18,11 @@
     });
   }
 
+  function t(k) {
+    var i18n = window.CP.i18n;
+    return (i18n && i18n.t) ? i18n.t(k) : k;
+  }
+
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
 
   function fmtTime(ts) {
@@ -29,10 +34,10 @@
   function fmtAgo(ts) {
     if (!ts) return '\u2014';
     var s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (s < 60) return s + 's ago';
-    var m = Math.floor(s / 60); if (m < 60) return m + 'm ago';
-    var h = Math.floor(m / 60); if (h < 24) return h + 'h ago';
-    return Math.floor(h / 24) + 'd ago';
+    if (s < 60) return s + t('s ago');
+    var m = Math.floor(s / 60); if (m < 60) return m + t('m ago');
+    var h = Math.floor(m / 60); if (h < 24) return h + t('h ago');
+    return Math.floor(h / 24) + t('d ago');
   }
 
   function fmtDuration(ms) {
@@ -40,9 +45,9 @@
     var s = Math.max(0, Math.floor(ms / 1000));
     var m = Math.floor(s / 60); s = s % 60;
     var h = Math.floor(m / 60); m = m % 60;
-    if (h) return h + 'h ' + m + 'm';
-    if (m) return m + 'm ' + s + 's';
-    return s + 's';
+    if (h) return h + t('h') + ' ' + m + t('m');
+    if (m) return m + t('m') + ' ' + s + t('s');
+    return s + t('s');
   }
 
   function statusBadge(status) {
@@ -55,17 +60,17 @@
       scanning: ['badge-running', 'Scanning']
     };
     var m = map[status] || ['badge-pending', status || '\u2014'];
-    return '<span class="badge ' + m[0] + '"><span class="dot"></span>' + esc(m[1]) + '</span>';
+    return '<span class="badge ' + m[0] + '"><span class="dot"></span>' + esc(t(m[1])) + '</span>';
   }
 
   function sevBadge(sev) {
     var c = SEV_CLASS[sev] || 'badge-sevinfo';
-    return '<span class="badge ' + c + '">' + esc(sev || 'Info') + '</span>';
+    return '<span class="badge ' + c + '">' + esc(t(sev || 'Info')) + '</span>';
   }
 
   function riskBadge(risk) {
     var c = RISK_CLASS[risk] || 'risk-none';
-    return '<span class="badge ' + c + '">' + esc(RISK_LABEL[risk] || 'None') + '</span>';
+    return '<span class="badge ' + c + '">' + esc(t(RISK_LABEL[risk] || 'None')) + '</span>';
   }
 
   function riskBar(risk) {
@@ -139,8 +144,8 @@
     btn.type = 'button';
     btn.id = 'theme-toggle';
     btn.className = 'theme-toggle';
-    btn.title = 'Toggle light / dark';
-    btn.setAttribute('aria-label', 'Toggle light / dark mode');
+    btn.title = t('Toggle light / dark');
+    btn.setAttribute('aria-label', t('Toggle light / dark mode'));
     btn.innerHTML = '<span class="tt-icon tt-sun"><i data-lucide="sun"></i></span>' +
       '<span class="tt-icon tt-moon"><i data-lucide="moon"></i></span>';
     btn.addEventListener('click', function () {

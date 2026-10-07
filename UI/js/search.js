@@ -13,6 +13,11 @@
 
   function el(id) { return ui.byId(id); }
 
+  function t(k) {
+    var i18n = window.CP.i18n;
+    return (i18n && i18n.t) ? i18n.t(k) : k;
+  }
+
   /* ---------- mode switch ---------- */
   function setMode(mode) {
     state.mode = mode;
@@ -50,7 +55,7 @@
       if (s.status === 'completed') cls += ' done';
       else if (s.status === 'running') cls += ' running';
       else if (s.status === 'failed') cls += ' failed';
-      var name = s.status === 'pending' ? '<span class="stage-name muted">' + ui.esc(s.name) + '</span>' : '<span class="stage-name">' + ui.esc(s.name) + '</span>';
+      var name = s.status === 'pending' ? '<span class="stage-name muted">' + ui.esc(t(s.name)) + '</span>' : '<span class="stage-name">' + ui.esc(t(s.name)) + '</span>';
       html += '<div class="' + cls + '">' + stageGlyph(s) + name + '</div>';
     }
     html += '</div>';
@@ -59,7 +64,7 @@
 
   function renderQueue(products) {
     if (!products || !products.length) {
-      return '<div class="empty"><i class="ic ic-lg" data-lucide="inbox"></i><span>No products discovered yet</span></div>';
+      return '<div class="empty"><i class="ic ic-lg" data-lucide="inbox"></i><span>' + t('No products discovered yet') + '</span></div>';
     }
     var rows = '';
     for (var i = 0; i < products.length; i++) {
@@ -76,52 +81,52 @@
         '</tr>';
     }
     return '<div class="table-wrap"><table class="table"><thead><tr>' +
-      '<th>Product</th><th>URL</th><th>Status</th><th>Progress</th><th>Risk</th><th>Findings</th>' +
+      '<th>' + t('Product') + '</th><th>' + t('URL') + '</th><th>' + t('Status') + '</th><th>' + t('Progress') + '</th><th>' + t('Risk') + '</th><th>' + t('Findings') + '</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
   function actionButtons(status) {
     var html = '';
     if (status === 'running') {
-      html += '<button class="btn btn-danger" id="btn-stop"><i class="ic" data-lucide="square"></i> Stop Scan</button>';
+      html += '<button class="btn btn-danger" id="btn-stop"><i class="ic" data-lucide="square"></i> ' + t('Stop Scan') + '</button>';
     } else if (status === 'stopped') {
-      html += '<button class="btn btn-primary" id="btn-resume"><i class="ic" data-lucide="play"></i> Resume Scan</button>';
+      html += '<button class="btn btn-primary" id="btn-resume"><i class="ic" data-lucide="play"></i> ' + t('Resume Scan') + '</button>';
     }
     if (status === 'completed' || status === 'stopped' || status === 'failed') {
-      html += '<a class="btn btn-ghost" id="btn-view" href="report-detail.html?id=' + encodeURIComponent(state.taskId) + '"><i class="ic" data-lucide="file-text"></i> View Report</a>';
+      html += '<a class="btn btn-ghost" id="btn-view" href="report-detail.html?id=' + encodeURIComponent(state.taskId) + '"><i class="ic" data-lucide="file-text"></i> ' + t('View Report') + '</a>';
     }
     return html;
   }
 
   function renderExact(status) {
-    var t = status.target || '\u2014';
+    var target = status.target || '\u2014';
     var stage = status.currentStage || '\u2014';
     return '' +
       '<div class="card-head">' +
-      '  <div class="stack"><span class="meta">Live Scan \u00b7 Exact</span>' +
-      '    <span class="section-title mono" style="word-break:break-all">' + ui.esc(t) + '</span></div>' +
+      '  <div class="stack"><span class="meta">' + t('Live Scan \u00b7 Exact') + '</span>' +
+      '    <span class="section-title mono" style="word-break:break-all">' + ui.esc(target) + '</span></div>' +
       '  <div class="flex items-center gap-2">' + ui.statusBadge(status.status) + actionButtons(status.status) + '</div>' +
       '</div>' +
       '<hr class="hr">' +
       '<div class="grid-2">' +
       '  <div class="stack">' +
       '    <div class="flex items-center gap-3">' +
-      '      <span class="meta">Progress</span>' +
+      '      <span class="meta">' + t('Progress') + '</span>' +
       '      <span class="mono num">' + (status.progress || 0) + '%</span>' +
-      '      <span class="meta" style="margin-left:auto">Stage: <b style="color:var(--foreground)">' + ui.esc(stage) + '</b></span>' +
+      '      <span class="meta" style="margin-left:auto">' + t('Stage') + ': <b style="color:var(--foreground)">' + ui.esc(t(stage)) + '</b></span>' +
       '    </div>' +
       '    <div class="progress' + (status.status === 'running' ? ' running' : '') + '"><span style="width:' + (status.progress || 0) + '%"></span></div>' +
       '    ' + renderStages(status.stages) +
       '  </div>' +
       '  <div class="stack">' +
       '    <div class="kv">' +
-      '      <div class="kv-item"><span class="kv-key">Scan Type</span><span class="kv-val">Exact</span></div>' +
-      '      <div class="kv-item"><span class="kv-key">Findings</span><span class="kv-val num">' + (status.counts.findings || 0) + '</span></div>' +
-      '      <div class="kv-item"><span class="kv-key">Started</span><span class="kv-val">' + ui.fmtTime(status.startedAt) + '</span></div>' +
-      '      <div class="kv-item"><span class="kv-key">Status</span><span class="kv-val">' + ui.esc(status.status) + '</span></div>' +
+      '      <div class="kv-item"><span class="kv-key">' + t('Scan Type') + '</span><span class="kv-val">' + t('Exact') + '</span></div>' +
+      '      <div class="kv-item"><span class="kv-key">' + t('Findings') + '</span><span class="kv-val num">' + (status.counts.findings || 0) + '</span></div>' +
+      '      <div class="kv-item"><span class="kv-key">' + t('Started') + '</span><span class="kv-val">' + ui.fmtTime(status.startedAt) + '</span></div>' +
+      '      <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(t(status.status)) + '</span></div>' +
       '    </div>' +
       '    <div class="ocr-block"><span class="ocr-meta">' + ui.esc(status.id) + '</span>' +
-      '      <span class="ocr-text" style="color:var(--color-text-muted)">Exact scans analyze one URL through an 8-stage pipeline: validation \u2192 discovery \u2192 extraction \u2192 OCR \u2192 compliance \u2192 report.</span></div>' +
+      '      <span class="ocr-text" style="color:var(--color-text-muted)">' + t('Exact scans analyze one URL through an 8-stage pipeline: validation \u2192 discovery \u2192 extraction \u2192 OCR \u2192 compliance \u2192 report.') + '</span></div>' +
       '  </div>' +
       '</div>';
   }
@@ -131,19 +136,19 @@
     var c = status.counts;
     return '' +
       '<div class="card-head">' +
-      '  <div class="stack"><span class="meta">Live Scan \u00b7 Search</span>' +
+      '  <div class="stack"><span class="meta">' + t('Live Scan \u00b7 Search') + '</span>' +
       '    <span class="section-title">' + ui.esc(status.platform || '') + ' \u00b7 \u201c' + ui.esc(status.keyword || '') + '\u201d</span></div>' +
       '  <div class="flex items-center gap-2">' + ui.statusBadge(status.status) + actionButtons(status.status) + '</div>' +
       '</div>' +
       '<hr class="hr">' +
       '<div class="metrics-grid">' +
-      '  <div class="stat-card"><span class="meta">Search pages</span><span class="metric-value num">' + (d.searchPages || 0) + '</span><span class="stat-note">' + (d.discoveryDone ? 'Complete' : 'Discovering\u2026') + '</span></div>' +
-      '  <div class="stat-card"><span class="meta">Products discovered</span><span class="metric-value num">' + (d.productsDiscovered || 0) + '</span><span class="stat-note">' + (d.duplicates || 0) + ' duplicates</span></div>' +
-      '  <div class="stat-card"><span class="meta">Analyzed</span><span class="metric-value num">' + (c.completed || 0) + '</span><span class="stat-note">' + (c.scanning || 0) + ' scanning</span></div>' +
-      '  <div class="stat-card"><span class="meta">Pending / Failed</span><span class="metric-value num">' + (c.pending || 0) + ' / ' + (c.failed || 0) + '</span><span class="stat-note">' + (c.findings || 0) + ' findings</span></div>' +
+      '  <div class="stat-card"><span class="meta">' + t('Search pages') + '</span><span class="metric-value num">' + (d.searchPages || 0) + '</span><span class="stat-note">' + (d.discoveryDone ? t('Complete') : t('Discovering\u2026')) + '</span></div>' +
+      '  <div class="stat-card"><span class="meta">' + t('Products discovered') + '</span><span class="metric-value num">' + (d.productsDiscovered || 0) + '</span><span class="stat-note">' + (d.duplicates || 0) + ' ' + t('duplicates') + '</span></div>' +
+      '  <div class="stat-card"><span class="meta">' + t('Analyzed') + '</span><span class="metric-value num">' + (c.completed || 0) + '</span><span class="stat-note">' + (c.scanning || 0) + ' ' + t('scanning') + '</span></div>' +
+      '  <div class="stat-card"><span class="meta">' + t('Pending / Failed') + '</span><span class="metric-value num">' + (c.pending || 0) + ' / ' + (c.failed || 0) + '</span><span class="stat-note">' + (c.findings || 0) + ' ' + t('findings') + '</span></div>' +
       '</div>' +
       '<div class="flex items-center gap-3">' +
-      '  <span class="meta">Overall</span>' +
+      '  <span class="meta">' + t('Overall') + '</span>' +
       '  <div class="progress grow' + (status.status === 'running' ? ' running' : '') + '"><span style="width:' + (status.progress || 0) + '%"></span></div>' +
       '  <span class="mono num">' + (status.progress || 0) + '%</span>' +
       '</div>';
@@ -176,14 +181,14 @@
   async function stopScan() {
     if (!state.taskId) return;
     await scan.stopScan(state.taskId);
-    ui.toast('Scan stopped \u2014 partial results preserved');
+    ui.toast(t('Scan stopped \u2014 partial results preserved'));
     renderLive();
   }
 
   async function resumeScan() {
     if (!state.taskId) return;
     await scan.resumeScan(state.taskId);
-    ui.toast('Scan resumed');
+    ui.toast(t('Scan resumed'));
     startPolling();
   }
 
@@ -214,11 +219,11 @@
     var lv = levelMap[res.overall.level] || ['badge-sevinfo', res.overall.level];
     var counts = res.overall.counts || {};
     var html = '<div class="flex items-center gap-2" style="flex-wrap:wrap">' +
-      '<span class="meta">Overall</span><span class="badge ' + lv[0] + '">' + lv[1] + '</span>' +
-      '<span class="badge badge-crit">High <b class="num">' + (counts.High || 0) + '</b></span>' +
-      '<span class="badge badge-med">Medium <b class="num">' + (counts.Medium || 0) + '</b></span>' +
-      '<span class="badge badge-low">Low <b class="num">' + (counts.Low || 0) + '</b></span>' +
-      '<span class="badge badge-sevinfo">Info <b class="num">' + (counts.Info || 0) + '</b></span></div>';
+      '<span class="meta">' + t('Overall') + '</span><span class="badge ' + lv[0] + '">' + lv[1] + '</span>' +
+      '<span class="badge badge-crit">' + t('High') + ' <b class="num">' + (counts.High || 0) + '</b></span>' +
+      '<span class="badge badge-med">' + t('Medium') + ' <b class="num">' + (counts.Medium || 0) + '</b></span>' +
+      '<span class="badge badge-low">' + t('Low') + ' <b class="num">' + (counts.Low || 0) + '</b></span>' +
+      '<span class="badge badge-sevinfo">' + t('Info') + ' <b class="num">' + (counts.Info || 0) + '</b></span></div>';
     if (res.findings && res.findings.length) {
       for (var i = 0; i < Math.min(res.findings.length, 8); i++) {
         var f = res.findings[i];
@@ -228,10 +233,10 @@
           '<p class="finding-body" style="margin:0">' + ui.esc(f.recommendation) + '</p></div>';
       }
     } else {
-      html += '<div class="empty"><i class="ic ic-lg" data-lucide="shield-check"></i><span>No findings \u2014 content passed the rule scan</span></div>';
+      html += '<div class="empty"><i class="ic ic-lg" data-lucide="shield-check"></i><span>' + t('No findings \u2014 content passed the rule scan') + '</span></div>';
     }
     if (res.coverage) {
-      html += '<div class="tiny">Path: ' + ui.esc(res.coverage.path) +
+      html += '<div class="tiny">' + t('Path') + ': ' + ui.esc(res.coverage.path) +
         ' \u00b7 \u67e5\u4e0d\u5230\u4e0d\u7b49\u4e8e\u5b89\u5168\uff1a\u672a\u8986\u76d6\u5916\u89c2\u4e13\u5229/\u56fe\u5f62\u5546\u6807\u56fe\u50cf\u6bd4\u5bf9\u3002</div>';
     }
     return html;
@@ -240,13 +245,13 @@
   async function runReview(text) {
     var box = el('review-result');
     box.classList.remove('hidden');
-    box.innerHTML = '<div class="flex items-center gap-2"><span class="spinner"></span><span class="tiny">Reviewing\u2026</span></div>';
+    box.innerHTML = '<div class="flex items-center gap-2"><span class="spinner"></span><span class="tiny">' + t('Reviewing\u2026') + '</span></div>';
     try {
       var res = await scan.quickReview(text, el('review-platform').value);
       box.innerHTML = renderReview(res);
       ui.refreshIcons();
     } catch (err) {
-      box.innerHTML = '<div class="empty"><span>' + ui.esc(err && err.message ? err.message : 'Review failed') + '</span></div>';
+      box.innerHTML = '<div class="empty"><span>' + ui.esc(err && err.message ? err.message : t('Review failed')) + '</span></div>';
     }
   }
 
@@ -289,7 +294,7 @@
     el('form-exact').addEventListener('submit', function (e) {
       e.preventDefault();
       var url = el('exact-url').value.trim();
-      if (!url) { ui.toast('Enter a target URL'); return; }
+      if (!url) { ui.toast(t('Enter a target URL')); return; }
       startExact(url);
     });
 
@@ -297,7 +302,7 @@
       e.preventDefault();
       var platform = el('search-platform').value;
       var kw = el('search-keyword').value.trim();
-      if (!kw) { ui.toast('Enter a search keyword'); return; }
+      if (!kw) { ui.toast(t('Enter a search keyword')); return; }
       startSearch(platform, kw);
     });
 
@@ -306,7 +311,7 @@
       reviewForm.addEventListener('submit', function (e) {
         e.preventDefault();
         var text = el('review-text').value.trim();
-        if (!text) { ui.toast('Paste content to review'); return; }
+        if (!text) { ui.toast(t('Paste content to review')); return; }
         runReview(text);
       });
     }

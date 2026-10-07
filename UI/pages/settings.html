@@ -1131,15 +1131,15 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
     <main class="main">
       <header class="topbar">
         <div class="topbar-title">
-          <h1>Settings</h1>
-          <span>Configure LLM, OCR, compliance agent and scanner</span>
+          <h1 data-i18n="Settings">Settings</h1>
+          <span data-i18n="Configure LLM, OCR, compliance agent and scanner">Configure LLM, OCR, compliance agent and scanner</span>
         </div>
       </header>
       <div class="content">
         <div class="card">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">Preferences</span>
+              <span class="meta" data-i18n="Preferences">Preferences</span>
               <span class="section-title" data-i18n="Preferences">Preferences</span>
               <span class="subtitle" data-i18n="Interface preferences for this console.">Interface preferences for this console.</span>
             </div>
@@ -1159,31 +1159,31 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
         <div class="card">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">Language Model</span>
-              <span class="section-title">LLM Provider</span>
-              <span class="subtitle">Model used for compliance analysis of product listings.</span>
+              <span class="meta" data-i18n="Language Model">Language Model</span>
+              <span class="section-title" data-i18n="LLM Provider">LLM Provider</span>
+              <span class="subtitle" data-i18n="Model used for compliance analysis of product listings.">Model used for compliance analysis of product listings.</span>
             </div>
           </div>
           <hr class="hr">
           <div class="form-grid">
             <div class="field">
-              <label class="label" for="llm-provider">Provider</label>
+              <label class="label" for="llm-provider" data-i18n="Provider">Provider</label>
               <select class="select" id="llm-provider"></select>
             </div>
             <div class="field">
-              <label class="label" for="llm-model">Model</label>
+              <label class="label" for="llm-model" data-i18n="Model">Model</label>
               <input class="input mono" id="llm-model" type="text" placeholder="gpt-4o-mini" autocomplete="off">
             </div>
             <div class="field">
-              <label class="label" for="llm-base">Base URL</label>
+              <label class="label" for="llm-base" data-i18n="Base URL">Base URL</label>
               <input class="input mono" id="llm-base" type="text" placeholder="https://api.openai.com/v1" autocomplete="off">
             </div>
             <div class="field">
-              <label class="label" for="llm-key">API Key</label>
+              <label class="label" for="llm-key" data-i18n="API Key">API Key</label>
               <input class="input mono" id="llm-key" type="password" placeholder="sk-..." autocomplete="off">
             </div>
             <div class="field">
-              <button type="button" class="btn btn-secondary" id="test-llm"><i class="ic" data-lucide="plug-zap"></i> Test Connection</button>
+              <button type="button" class="btn btn-secondary" id="test-llm"><i class="ic" data-lucide="plug-zap"></i> <span data-i18n="Test Connection">Test Connection</span></button>
             </div>
           </div>
         </div>
@@ -1191,31 +1191,31 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
         <div class="card">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">Optical Character Recognition</span>
-              <span class="section-title">OCR Provider</span>
-              <span class="subtitle">Engine used to extract text from product images.</span>
+              <span class="meta" data-i18n="Optical Character Recognition">Optical Character Recognition</span>
+              <span class="section-title" data-i18n="OCR Provider">OCR Provider</span>
+              <span class="subtitle" data-i18n="Engine used to extract text from product images.">Engine used to extract text from product images.</span>
             </div>
           </div>
           <hr class="hr">
           <div class="form-grid">
             <div class="field">
-              <label class="label" for="ocr-provider">Provider</label>
+              <label class="label" for="ocr-provider" data-i18n="Provider">Provider</label>
               <select class="select" id="ocr-provider"></select>
             </div>
             <div class="field">
-              <label class="label" for="ocr-model">Model</label>
+              <label class="label" for="ocr-model" data-i18n="Model">Model</label>
               <input class="input mono" id="ocr-model" type="text" placeholder="default" autocomplete="off">
             </div>
             <div class="field">
-              <label class="label" for="ocr-base">Base URL</label>
+              <label class="label" for="ocr-base" data-i18n="Base URL">Base URL</label>
               <input class="input mono" id="ocr-base" type="text" placeholder="https://ocr.example.com" autocomplete="off">
             </div>
             <div class="field">
-              <label class="label" for="ocr-key">API Key</label>
+              <label class="label" for="ocr-key" data-i18n="API Key">API Key</label>
               <input class="input mono" id="ocr-key" type="password" placeholder="sk-..." autocomplete="off">
             </div>
             <div class="field">
-              <button type="button" class="btn btn-secondary" id="test-ocr"><i class="ic" data-lucide="plug-zap"></i> Test Connection</button>
+              <button type="button" class="btn btn-secondary" id="test-ocr"><i class="ic" data-lucide="plug-zap"></i> <span data-i18n="Test Connection">Test Connection</span></button>
             </div>
           </div>
         </div>
@@ -1223,24 +1223,24 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
         <div class="card">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">Orchestration</span>
-              <span class="section-title">Compliance Agent</span>
-              <span class="subtitle">Endpoint that coordinates scan pipelines.</span>
+              <span class="meta" data-i18n="Orchestration">Orchestration</span>
+              <span class="section-title" data-i18n="Compliance Agent">Compliance Agent</span>
+              <span class="subtitle" data-i18n="Endpoint that coordinates scan pipelines.">Endpoint that coordinates scan pipelines.</span>
             </div>
-            <span id="agent-status"><span class="live-dot"></span><span>Not tested</span></span>
+            <span id="agent-status"><span class="live-dot"></span><span data-i18n="Not tested">Not tested</span></span>
           </div>
           <hr class="hr">
           <div class="form-grid">
             <div class="field">
-              <label class="label" for="agent-endpoint">Endpoint</label>
+              <label class="label" for="agent-endpoint" data-i18n="Endpoint">Endpoint</label>
               <input class="input mono" id="agent-endpoint" type="text" placeholder="https://agent.example.com/scan" autocomplete="off">
             </div>
             <div class="field">
-              <label class="label" for="agent-key">API Key</label>
+              <label class="label" for="agent-key" data-i18n="API Key">API Key</label>
               <input class="input mono" id="agent-key" type="password" placeholder="sk-..." autocomplete="off">
             </div>
             <div class="field">
-              <button type="button" class="btn btn-secondary" id="test-agent"><i class="ic" data-lucide="plug-zap"></i> Test Connection</button>
+              <button type="button" class="btn btn-secondary" id="test-agent"><i class="ic" data-lucide="plug-zap"></i> <span data-i18n="Test Connection">Test Connection</span></button>
             </div>
           </div>
         </div>
@@ -1248,35 +1248,35 @@ html.dark .theme-toggle .tt-moon { opacity: 0; transform: rotate(-90deg) scale(0
         <div class="card">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">Runtime</span>
-              <span class="section-title">Scanner</span>
-              <span class="subtitle">Concurrency, retry and request timing controls.</span>
+              <span class="meta" data-i18n="Runtime">Runtime</span>
+              <span class="section-title" data-i18n="Scanner">Scanner</span>
+              <span class="subtitle" data-i18n="Concurrency, retry and request timing controls.">Concurrency, retry and request timing controls.</span>
             </div>
           </div>
           <hr class="hr">
           <div class="form-grid">
             <div class="field">
-              <label class="label" for="scanner-timeout">Timeout (ms)</label>
+              <label class="label" for="scanner-timeout" data-i18n="Timeout (ms)">Timeout (ms)</label>
               <input class="input" id="scanner-timeout" type="number" min="1000" step="1000">
             </div>
             <div class="field">
-              <label class="label" for="scanner-retry">Retry count</label>
+              <label class="label" for="scanner-retry" data-i18n="Retry count">Retry count</label>
               <input class="input" id="scanner-retry" type="number" min="0" max="10">
             </div>
             <div class="field">
-              <label class="label" for="scanner-concurrent">Concurrent tasks</label>
+              <label class="label" for="scanner-concurrent" data-i18n="Concurrent tasks">Concurrent tasks</label>
               <input class="input" id="scanner-concurrent" type="number" min="1" max="32">
             </div>
             <div class="field">
-              <label class="label" for="scanner-delay">Request delay (ms)</label>
+              <label class="label" for="scanner-delay" data-i18n="Request delay (ms)">Request delay (ms)</label>
               <input class="input" id="scanner-delay" type="number" min="0" step="50">
             </div>
           </div>
         </div>
 
         <div class="flex items-center justify-between">
-          <span class="tiny" id="autosave-note">Changes are saved automatically.</span>
-          <button type="button" class="btn btn-primary" id="save"><i class="ic" data-lucide="save"></i> Save Settings</button>
+          <span class="tiny" id="autosave-note" data-i18n="Changes are saved automatically.">Changes are saved automatically.</span>
+          <button type="button" class="btn btn-primary" id="save"><i class="ic" data-lucide="save"></i> <span data-i18n="Save Settings">Save Settings</span></button>
         </div>
       </div>
     </main>

@@ -11,6 +11,11 @@
   function el(id) { return ui.byId(id); }
   function val(id) { return el(id).value; }
 
+  function t(k) {
+    var i18n = window.CP.i18n;
+    return (i18n && i18n.t) ? i18n.t(k) : k;
+  }
+
   var ready = false;       // 初始加载完成前不触发自动保存
   var saveTimer = null;
 
@@ -56,7 +61,7 @@
       failed: ['live-dot err', 'Failed']
     };
     var m = map[status] || ['live-dot', 'Not tested'];
-    wrap.innerHTML = '<span class="' + m[0] + '"></span><span>' + m[1] + '</span>';
+    wrap.innerHTML = '<span class="' + m[0] + '"></span><span>' + t(m[1]) + '</span>';
   }
 
   function collect() {
@@ -90,8 +95,8 @@
       var ts = new Date();
       var hh = String(ts.getHours()).padStart(2, '0');
       var mm = String(ts.getMinutes()).padStart(2, '0');
-      note('Auto-saved ' + hh + ':' + mm + ' · ' + (window.CP.i18n ? window.CP.i18n.t('Changes are saved automatically.') : 'Changes are saved automatically.'));
-      if (!silent) ui.toast('Settings saved');
+      note(t('Auto-saved') + ' ' + hh + ':' + mm + ' \u00b7 ' + t('Changes are saved automatically.'));
+      if (!silent) ui.toast(t('Settings saved'));
     });
   }
 
@@ -99,7 +104,7 @@
   function scheduleAutoSave() {
     if (!ready) return;
     clearTimeout(saveTimer);
-    note('Saving…');
+    note(t('Saving\u2026'));
     saveTimer = setTimeout(function () { persist(true); }, 700);
   }
 
@@ -129,7 +134,7 @@
     };
     var orig = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> Testing…';
+    btn.innerHTML = '<span class="spinner"></span> ' + t('Testing\u2026');
     svc.testConnection(kind, config).then(function (res) {
       btn.disabled = false;
       btn.innerHTML = orig;

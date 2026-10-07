@@ -7,6 +7,7 @@ desktop.ini
 *.swp
 *.swo
 .trae/
+trae-library/
 
 # ============ 日志与临时文件 ============
 *.log

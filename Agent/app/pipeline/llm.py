@@ -49,6 +49,10 @@ def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_token
     推理型模型（如 DeepSeek R 系）reasoning 与 content 共享 max_tokens，
     复杂任务需调大 max_tokens，否则 content 会被推理耗尽为空。
     网络抖动（DNS/连接/读超时）自动重试。
+
+    无状态保证：每次调用都是独立的 stateless HTTP 请求，绝不维护或复用跨
+    商品 / 跨任务的对话历史。所有调用方（adjudicate_findings / llm_review /
+    rewrite_listing）每次传入全新 messages，避免不同扫描任务共享同一上下文。
     """
     llm = settings.get("llm", {})
     headers = {"Authorization": f"Bearer {llm.get('apiKey', '')}"}
