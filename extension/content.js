@@ -1,0 +1,90 @@
+/* Compliance Scanner 扩展 — content script。
+ * 在商品页左侧注入悬浮按钮；点击收集当前页 HTML，经 background 送回后端。
+ * 用 Shadow DOM 隔离样式，避免被宿主页面 CSS 污染。
+ */
+(function () {
+  'use strict';
+  if (window.top !== window) return; // 只在顶层框架注入
+  if (document.getElementById('cp-scan-host')) return; // 防重复注入
+
+  var host = document.createElement('div');
+  host.id = 'cp-scan-host';
+  var shadow = host.attachShadow({ mode: 'open' });
+
+  shadow.innerHTML =
+    '<style>' +
+    ':host { all: initial; }' +
+    '.wrap { position: fixed; left: 0; top: 50%; transform: translateY(-50%); z-index: 2147483646;' +
+    '  font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }' +
+    '.btn { display: flex; align-items: center; gap: 8px; padding: 10px 14px 10px 10px;' +
+    '  border: none; border-radius: 0 12px 12px 0; cursor: pointer;' +
+    '  background: #141416; color: #e7e9ee; box-shadow: 2px 4px 16px rgba(0,0,0,.35);' +
+    '  font-size: 13px; line-height: 1; transition: background .18s ease, padding .18s ease; }' +
+    '.btn:hover { background: #665efd; color: #fff; padding-right: 18px; }' +
+    '.btn:disabled { cursor: default; opacity: .8; }' +
+    '.dot { width: 22px; height: 22px; border-radius: 7px; flex: none; display: grid; place-items: center;' +
+    '  background: #665efd; color: #fff; font-size: 13px; font-weight: 700; }' +
+    '.btn:hover .dot { background: rgba(255,255,255,.18); }' +
+    '.spin { width: 12px; height: 12px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;' +
+    '  border-radius: 50%; animation: cpspin .7s linear infinite; }' +
+    '@keyframes cpspin { to { transform: rotate(360deg); } }' +
+    '.toast { position: fixed; left: 12px; top: calc(50% + 34px); transform: none; z-index: 2147483646;' +
+    '  max-width: 300px; padding: 10px 12px; border-radius: 10px; font-size: 12px; line-height: 1.6;' +
+    '  background: #141416; color: #e7e9ee; box-shadow: 2px 4px 16px rgba(0,0,0,.4);' +
+    '  opacity: 0; transition: opacity .2s ease; pointer-events: none; }' +
+    '.toast.show { opacity: 1; pointer-events: auto; }' +
+    '.toast a { color: #8f86ff; text-decoration: none; }' +
+    '.toast a:hover { text-decoration: underline; }' +
+    '.toast.err { background: #3a1520; color: #ffb3c0; }' +
+    '</style>' +
+    '<div class="wrap">' +
+    '  <button class="btn" type="button" title="把当前页面送回 Compliance Scanner 审查">' +
+    '    <span class="dot">检</span><span class="label">合规审查</span>' +
+    '  </button>' +
+    '</div>' +
+    '<div class="toast" role="status"></div>';
+
+  var btn = shadow.querySelector('.btn');
+  var label = shadow.querySelector('.label');
+  var toast = shadow.querySelector('.toast');
+  var busy = false;
+  var toastTimer = null;
+
+  function showToast(html, isErr) {
+    toast.className = 'toast show' + (isErr ? ' err' : '');
+    toast.innerHTML = html;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 6000);
+  }
+
+  function setBusy(on) {
+    busy = on;
+    btn.disabled = on;
+    label.innerHTML = on ? '<span class="spin"></span>' : '合规审查';
+  }
+
+  btn.addEventListener('click', function () {
+    if (busy) return;
+    setBusy(true);
+    var html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+    chrome.runtime.sendMessage(
+      { type: 'scan-page', url: location.href, html: html },
+      function (resp) {
+        setBusy(false);
+        if (chrome.runtime.lastError) {
+          showToast('发送失败：' + chrome.runtime.lastError.message, true);
+          return;
+        }
+        if (resp && resp.ok) {
+          showToast('已提交扫描 <b>' + resp.taskId + '</b><br>' +
+            '<a href="' + resp.reportUrl + '" target="_blank" rel="noopener">查看审查进度 →</a>');
+        } else {
+          showToast('发送失败：' + ((resp && resp.error) || '未知错误') +
+            '<br>请确认后端已启动（默认 localhost:8080）', true);
+        }
+      }
+    );
+  });
+
+  (document.body || document.documentElement).appendChild(host);
+})();

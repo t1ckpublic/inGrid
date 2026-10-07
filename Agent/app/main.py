@@ -41,6 +41,12 @@ class SearchScanIn(BaseModel):
     keyword: str
 
 
+class PageScanIn(BaseModel):
+    """浏览器扩展直供：当前页的 URL 与完整 HTML 源码。"""
+    url: str
+    html: str
+
+
 class ReviewIn(BaseModel):
     text: str
     platform: str | None = None
@@ -68,6 +74,7 @@ def _summary(rec: dict) -> dict:
         "id": task["id"], "type": task["type"], "status": task["status"],
         "target": task.get("target"), "platform": task.get("platform"),
         "keyword": task.get("keyword"), "productName": product_name,
+        "source": task.get("source") or "url",
         "createdAt": task.get("createdAt"), "startedAt": task.get("startedAt"),
         "finishedAt": task.get("finishedAt"), "progress": task.get("progress", 0),
         "productCount": len(products),
@@ -135,6 +142,21 @@ def create_search_scan(body: SearchScanIn) -> dict:
     if not body.keyword or not body.keyword.strip():
         raise HTTPException(status_code=422, detail="keyword is required")
     return engine.create_search(body.platform, body.keyword.strip())
+
+
+_MAX_PAGE_HTML = 8 * 1024 * 1024  # 扩展直供 HTML 上限 8MB
+
+
+@app.post("/api/scans/page", status_code=201)
+def create_page_scan(body: PageScanIn) -> dict:
+    """浏览器扩展提交当前页源码，走 exact 流水线（跳过后端抓取，绕过登录/反爬）。"""
+    if not body.url or not body.url.strip():
+        raise HTTPException(status_code=422, detail="url is required")
+    if not body.html or not body.html.strip():
+        raise HTTPException(status_code=422, detail="html is required")
+    if len(body.html.encode("utf-8", "ignore")) > _MAX_PAGE_HTML:
+        raise HTTPException(status_code=413, detail="html too large (>8MB)")
+    return engine.create_exact(body.url.strip(), html=body.html, source="extension")
 
 
 @app.get("/api/scans")

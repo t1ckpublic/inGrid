@@ -1,7 +1,6 @@
 /* Compliance Scanner — New scan page controller.
- * Launcher form stays visible after starting a scan, so multiple scans can
- * run in parallel. Live progress lives on the Projects page; this page only
- * shows a running-tasks banner. Quick text review is unchanged.
+ * 新建扫描已重构为浏览器扩展「页面直送」：本页负责扩展安装检测与下载指引。
+ * 扩展送达的扫描在 Projects 页跟踪；本页保留 running-tasks banner 与 Quick Review。
  */
 (function () {
   'use strict';
@@ -10,7 +9,7 @@
   var scan = window.CP.scanService;
   var store = window.CP.store;
 
-  var state = { mode: 'exact', bannerTimer: null };
+  var state = { bannerTimer: null };
 
   function el(id) { return ui.byId(id); }
 
@@ -19,15 +18,25 @@
     return (i18n && i18n.t) ? i18n.t(k) : k;
   }
 
-  /* ---------- mode switch ---------- */
-  function setMode(mode) {
-    state.mode = mode;
-    el('form-exact').classList.toggle('hidden', mode !== 'exact');
-    el('form-search').classList.toggle('hidden', mode !== 'search');
-    var btns = el('mode-switch').querySelectorAll('button');
-    for (var i = 0; i < btns.length; i++) {
-      btns[i].classList.toggle('active', btns[i].getAttribute('data-mode') === mode);
+  /* ---------- 扩展安装检测（marker.js 在 document_start 打上 data-cp-extension） ---------- */
+  function renderExtStatus(version) {
+    var installed = !!version;
+    el('ext-installed').classList.toggle('hidden', !installed);
+    el('ext-not-installed').classList.toggle('hidden', installed);
+    var badge = el('ext-status');
+    if (installed) {
+      badge.className = 'badge badge-success';
+      badge.textContent = '已安装 · v' + version;
+      el('ext-version').textContent = version;
+    } else {
+      badge.className = 'badge badge-sevinfo';
+      badge.textContent = '未安装';
     }
+    ui.refreshIcons();
+  }
+
+  function detectExtension() {
+    renderExtStatus(document.documentElement.getAttribute('data-cp-extension'));
   }
 
   /* ---------- running banner ---------- */
@@ -46,22 +55,6 @@
     banner.classList.remove('hidden');
     ui.refreshIcons();
     if (!state.bannerTimer) state.bannerTimer = setInterval(refreshBanner, 2000);
-  }
-
-  /* ---------- launch ---------- */
-  async function startExact(url) {
-    var task = await scan.createExactScan(url);
-    if (!task || !task.id) { ui.toast(t('Failed to start scan')); return; }
-    el('exact-url').value = '';
-    ui.toast(t('Scan started'));
-    refreshBanner();
-  }
-  async function startSearch(platform, keyword) {
-    var task = await scan.createSearchScan(platform, keyword);
-    if (!task || !task.id) { ui.toast(t('Failed to start scan')); return; }
-    el('search-keyword').value = '';
-    ui.toast(t('Scan started'));
-    refreshBanner();
   }
 
   /* ---------- quick text review ---------- */
@@ -118,7 +111,6 @@
     for (var i = 0; i < list.length; i++) {
       html += '<option value="' + ui.esc(list[i]) + '">' + ui.esc(list[i]) + '</option>';
     }
-    el('search-platform').innerHTML = html;
     var reviewSel = el('review-platform');
     if (reviewSel) reviewSel.innerHTML = html;
   }
@@ -126,26 +118,10 @@
   function init() {
     ui.setActiveNav('new');
     populatePlatforms();
-    setMode('exact');
-
-    var btns = el('mode-switch').querySelectorAll('button');
-    for (var i = 0; i < btns.length; i++) {
-      btns[i].addEventListener('click', function () { setMode(this.getAttribute('data-mode')); });
-    }
-
-    el('form-exact').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var url = el('exact-url').value.trim();
-      if (!url) { ui.toast(t('Enter a target URL')); return; }
-      startExact(url);
-    });
-
-    el('form-search').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var platform = el('search-platform').value;
-      var kw = el('search-keyword').value.trim();
-      if (!kw) { ui.toast(t('Enter a search keyword')); return; }
-      startSearch(platform, kw);
+    detectExtension();
+    /* marker.js 在 document_start 注入，通常早于本脚本；事件兜底覆盖竞态 */
+    window.addEventListener('cp-extension-ready', function (e) {
+      renderExtStatus((e.detail && e.detail.version) || document.documentElement.getAttribute('data-cp-extension'));
     });
 
     var reviewForm = el('form-review');

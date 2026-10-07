@@ -75,48 +75,32 @@
           <span class="grow" id="running-banner-text"></span>
           <a class="btn btn-sm btn-secondary" href="projects.html"><span data-i18n="View Projects">View Projects</span></a>
         </div>
-        <div class="card" id="launcher">
+        <div class="card" id="extension-card">
           <div class="card-head">
             <div class="stack">
-              <span class="meta" data-i18n="New Scan">New Scan</span>
-              <span class="section-title" data-i18n="Launch a compliance scan">Launch a compliance scan</span>
-              <span class="subtitle" data-i18n="Exact scans analyze a single product URL. Search scans crawl a marketplace keyword across multiple pages. Scans run in parallel — this form stays available.">Exact scans analyze a single product URL. Search scans crawl a marketplace keyword across multiple pages. Scans run in parallel — this form stays available.</span>
+              <span class="meta">Browser Extension</span>
+              <span class="section-title">浏览器扩展 · 页面直送</span>
+              <span class="subtitle">部分平台需登录且有反爬保护，后端无法直接抓取。安装扩展后，在商品页点击左侧悬浮按钮，即可把当前页面送回审查。</span>
             </div>
+            <span class="badge badge-sevinfo" id="ext-status">检测中…</span>
           </div>
           <hr class="hr">
-          <div class="segmented" id="mode-switch" role="tablist">
-            <button type="button" class="active" data-mode="exact"><i class="ic" data-lucide="link-2"></i> <span data-i18n="Exact Scan">Exact Scan</span></button>
-            <button type="button" data-mode="search"><i class="ic" data-lucide="search"></i> <span data-i18n="Search Scan">Search Scan</span></button>
+          <div id="ext-installed" class="stack hidden">
+            <div class="evidence">扩展已安装（v<span id="ext-version"></span>）。打开任意商品详情页，点击页面左侧的「合规审查」悬浮按钮即可送审；进度在「项目」页跟踪。</div>
+            <div>
+              <a class="btn btn-secondary btn-sm" href="/extension.zip" download><i class="ic" data-lucide="download"></i> 重新下载扩展</a>
+            </div>
           </div>
-          <hr class="hr">
-          <form id="form-exact" class="stack">
-            <div class="field">
-              <label class="label" for="exact-url"><span data-i18n="Product URL">Product URL</span> <span class="req">*</span></label>
-              <input class="input mono" id="exact-url" type="text" placeholder="https://amazon.example/dp/B0XXXXXXX" autocomplete="off">
-              <span class="hint">Runs the 8-stage pipeline: URL validation &rarr; page discovery &rarr; product identification &rarr; extraction &rarr; OCR &rarr; AI compliance analysis &rarr; report. Built-in demo page: <b>http://ui/demo/product.html</b></span>
-            </div>
+          <div id="ext-not-installed" class="stack hidden">
+            <div class="evidence">未检测到扩展。下载后按以下步骤安装：</div>
+            <div class="code">1. 下载并解压 extension.zip
+2. Chrome 地址栏打开 chrome://extensions，开启右上角「开发者模式」
+3. 点「加载已解压的扩展程序」，选择解压后的文件夹
+4. 回到本页，状态将自动变为「已安装」</div>
             <div>
-              <button type="submit" class="btn btn-primary"><i class="ic" data-lucide="scan-search"></i> <span data-i18n="Start Exact Scan">Start Exact Scan</span></button>
+              <a class="btn btn-primary" href="/extension.zip" download><i class="ic" data-lucide="download"></i> 下载扩展</a>
             </div>
-          </form>
-          <form id="form-search" class="stack hidden">
-            <div class="form-grid">
-              <div class="field">
-                <label class="label" for="search-platform" data-i18n="Platform">Platform</label>
-                <select class="select" id="search-platform"></select>
-              </div>
-              <div class="field">
-                <label class="label" for="search-keyword"><span data-i18n="Keyword">Keyword</span> <span class="req">*</span></label>
-                <input class="input" id="search-keyword" type="text" placeholder="e.g. wireless earbuds" autocomplete="off">
-              </div>
-            </div>
-            <div class="field">
-              <span class="hint" data-i18n="Discovers products across multiple search pages, then analyzes each listing for compliance findings.">Discovers products across multiple search pages, then analyzes each listing for compliance findings.</span>
-            </div>
-            <div>
-              <button type="submit" class="btn btn-primary"><i class="ic" data-lucide="radar"></i> <span data-i18n="Start Search Scan">Start Search Scan</span></button>
-            </div>
-          </form>
+          </div>
         </div>
 
         <div class="card" id="quick-review">

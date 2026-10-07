@@ -20,6 +20,7 @@ PRODUCT_STAGES = [
 _lock = threading.Lock()
 _threads: dict[str, threading.Thread] = {}
 _stops: dict[str, threading.Event] = {}
+_pending_html: dict[str, str] = {}  # 扩展直供的页面源码：进程内传递，不落库
 
 _STAGE_PAUSE = 0.45  # 每个阶段之间的节拍，便于 UI 观察进度
 
@@ -39,12 +40,14 @@ def _pause(stop: threading.Event, seconds: float = _STAGE_PAUSE) -> bool:
 
 # ---------------------------------------------------------------- exact
 
-def create_exact(target: str) -> dict:
+def create_exact(target: str, html: str | None = None, source: str = "url") -> dict:
+    """创建精确扫描。html 非空时跳过抓取（浏览器扩展直供页面源码）。"""
     now = db.now_ms()
     task = {
         "id": db.uid("SCAN"), "type": "exact", "status": "running",
         "createdAt": now, "startedAt": now, "finishedAt": None,
         "target": target, "platform": None, "keyword": None,
+        "source": source,
         "currentStage": EXACT_STAGES[0], "progress": 0,
         "stages": _new_stages(), "discovery": None,
         "products": [], "findings": [],
@@ -59,6 +62,8 @@ def create_exact(target: str) -> dict:
         "riskLevel": "none", "findingIds": [], "findingCount": 0, "data": {}, "ocr": [],
     }
     task["products"] = [product["id"]]
+    if html:
+        _pending_html[task["id"]] = html
     db.save_record(task, [product], [])
     _launch(task["id"], _run_exact)
     return task
@@ -124,8 +129,13 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
                 product["url"] = fetch.validate_url(task["target"])
                 product["name"] = product["url"]
             elif name == "Page discovery":
-                html = fetch.fetch_page(product["url"], timeout=settings["scanner"]["timeout"] / 1000)
-                rec["_html"] = html  # 仅线程内传递，不落库
+                # 扩展直供的页面源码优先；否则后端自行抓取
+                supplied = _pending_html.pop(task_id, None)
+                if supplied:
+                    rec["_html"] = supplied
+                else:
+                    html = fetch.fetch_page(product["url"], timeout=settings["scanner"]["timeout"] / 1000)
+                    rec["_html"] = html  # 仅线程内传递，不落库
             elif name == "Product identification":
                 extracted = fetch.extract_product(rec.get("_html", ""), product["url"])
                 if not extracted["name"] or extracted["name"] == "Unknown product":
@@ -451,6 +461,7 @@ def _launch(task_id: str, runner) -> None:
 
 def halt(task_id: str, timeout: float = 8.0) -> None:
     """发停止信号并等待任务线程退出（删除任务前调用，防止线程复活已删数据）。"""
+    _pending_html.pop(task_id, None)
     with _lock:
         event = _stops.get(task_id)
         thread = _threads.get(task_id)
