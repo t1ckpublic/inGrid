@@ -48,6 +48,26 @@
     return '/api/products/' + encodeURIComponent(p.id) + '/images/' + encodeURIComponent(file);
   }
 
+  /* 图片加载后按真实宽高比切换框型：横图宽框、竖图高框、方图保持默认 */
+  function fitThumb(img) {
+    var t = img.closest('.thumb');
+    if (!t || !img.naturalWidth || !img.naturalHeight) return;
+    var ratio = img.naturalWidth / img.naturalHeight;
+    t.classList.remove('wide', 'tall');
+    if (ratio > 1.3) t.classList.add('wide');
+    else if (ratio < 0.77) t.classList.add('tall');
+  }
+
+  function fitThumbs(root) {
+    var imgs = (root || document).querySelectorAll('.thumb img');
+    for (var i = 0; i < imgs.length; i++) {
+      (function (img) {
+        if (img.complete && img.naturalWidth) fitThumb(img);
+        else img.addEventListener('load', function () { fitThumb(img); });
+      })(imgs[i]);
+    }
+  }
+
   function imageFiles(p) {
     return (p && p.data && p.data.imageFiles) || [];
   }
@@ -282,6 +302,7 @@
       '<hr class="hr">' + sectionTitle('shield-alert', 'Findings') + renderFindings(findings) +
       (p.rewrite ? '<hr class="hr">' + renderRewrite(p.rewrite) : '');
     ui.refreshIcons();
+    fitThumbs(el('product-body'));
     window.scrollTo(0, 0);
   }
 
@@ -315,6 +336,7 @@
 
     el('report-view').innerHTML = (detail.task.type === 'exact') ? renderExact(detail) : renderSearch(detail);
     ui.refreshIcons();
+    fitThumbs(el('report-view'));
 
     el('report-view').addEventListener('click', function (e) {
       var row = e.target.closest('[data-prod]');
