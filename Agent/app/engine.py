@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -53,7 +52,8 @@ def create_exact(target: str) -> dict:
         "completedProducts": 0, "findingsCount": 0,
     }
     product = {
-        "id": f"PROD-{1000 + int(time.time() * 1000) % 9000}",
+        # 全局唯一：products 表 id 是全局主键，时间戳取模在并行任务下同毫秒会碰撞互覆
+        "id": db.uid("PROD"),
         "url": target, "name": target, "platform": "Exact",
         "status": "scanning", "progress": 0, "stage": PRODUCT_STAGES[0],
         "riskLevel": "none", "findingIds": [], "findingCount": 0, "data": {}, "ocr": [],
@@ -330,13 +330,14 @@ def _run_search(task_id: str, stop: threading.Event) -> None:
             discovery["productsDiscovered"] = len(hits)
             for i, hit in enumerate(hits):
                 products.append({
-                    "id": f"PROD-{1000 + i}-{task_id[-4:]}",
+                    "id": db.uid("PROD"),
                     "url": hit["url"], "name": hit["name"], "platform": task["platform"],
                     "status": "pending", "progress": 0, "stage": "Pending",
                     "riskLevel": "none", "findingIds": [], "findingCount": 0, "data": {}, "ocr": [],
                 })
         except Exception:  # noqa: BLE001 — 发现失败走 demo 目录
             demo_products = demo.build_demo_products(task["platform"], task["keyword"])
+            discovery["channel"] = "demo"
             discovery["demoFallback"] = True
             discovery["searchPages"] = 1
             discovery["currentPage"] = 1
@@ -344,7 +345,7 @@ def _run_search(task_id: str, stop: threading.Event) -> None:
             shared["demoImages"] = {}
             for i, pdata in enumerate(demo_products):
                 image_bytes = pdata.pop("imageBytes", [])  # bytes 不入库
-                prod_id = f"PROD-{2000 + i}-{task_id[-4:]}"
+                prod_id = db.uid("PROD")
                 shared["demoImages"][prod_id] = image_bytes
                 products.append({
                     "id": prod_id,
@@ -366,17 +367,23 @@ def _run_search(task_id: str, stop: threading.Event) -> None:
     pending = [p for p in products if p["status"] in ("pending", "scanning")]
     workers = max(1, int(settings.get("scanner", {}).get("concurrentTasks") or 4))
 
+    # 扫描正常结束时 stop 不会被 set，watcher 必须有独立退出信号，否则泄漏成永久刷库线程
+    done = threading.Event()
+
     def track_progress() -> None:
-        while not stop.wait(0.5):
+        while not stop.is_set() and not done.wait(0.5):
             _refresh_search_progress(task_id, shared)
 
     watcher = threading.Thread(target=track_progress, daemon=True)
     watcher.start()
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(_analyze_product, task, p, settings, stop, shared) for p in pending]
-        for f in futures:
-            f.result()
-    stop.wait(0.6)  # 让 watcher 收尾
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(_analyze_product, task, p, settings, stop, shared) for p in pending]
+            for f in futures:
+                f.result()
+    finally:
+        done.set()
+        watcher.join(timeout=1.5)
     _refresh_search_progress(task_id, shared)
 
     if _stopped(stop):
@@ -424,11 +431,33 @@ def _refresh_search_progress(task_id: str, shared: dict) -> None:
 
 def _launch(task_id: str, runner) -> None:
     stop = threading.Event()
-    thread = threading.Thread(target=runner, args=(task_id, stop), daemon=True, name=f"scan-{task_id}")
+
+    def _run() -> None:
+        try:
+            runner(task_id, stop)
+        finally:
+            # 线程结束后从注册表移除，避免 _threads/_stops 随任务数无限增长
+            with _lock:
+                if _threads.get(task_id) is threading.current_thread():
+                    _threads.pop(task_id, None)
+                    _stops.pop(task_id, None)
+
+    thread = threading.Thread(target=_run, daemon=True, name=f"scan-{task_id}")
     with _lock:
         _stops[task_id] = stop
         _threads[task_id] = thread
     thread.start()
+
+
+def halt(task_id: str, timeout: float = 8.0) -> None:
+    """发停止信号并等待任务线程退出（删除任务前调用，防止线程复活已删数据）。"""
+    with _lock:
+        event = _stops.get(task_id)
+        thread = _threads.get(task_id)
+    if event:
+        event.set()
+    if thread and thread.is_alive():
+        thread.join(timeout)
 
 
 def stop(task_id: str) -> dict | None:

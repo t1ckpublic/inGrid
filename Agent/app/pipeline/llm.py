@@ -48,7 +48,8 @@ def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_token
 
     推理型模型（如 DeepSeek R 系）reasoning 与 content 共享 max_tokens，
     复杂任务需调大 max_tokens，否则 content 会被推理耗尽为空。
-    网络抖动（DNS/连接/读超时）自动重试。
+    网络抖动（DNS/连接/读超时）与限流/服务端错误（429/5xx）自动重试；
+    其它 HTTP 错误（401/403/404 等凭据或路径问题）立即抛出，重试无意义。
 
     无状态保证：每次调用都是独立的 stateless HTTP 请求，绝不维护或复用跨
     商品 / 跨任务的对话历史。所有调用方（adjudicate_findings / llm_review /
@@ -70,11 +71,17 @@ def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_token
                 resp.raise_for_status()
                 data = resp.json()
             return data["choices"][0]["message"]["content"]
+        except httpx.HTTPStatusError as exc:
+            # 429 限流 / 5xx 服务端故障值得重试；4xx 其它错误是请求本身的问题
+            if exc.response.status_code != 429 and exc.response.status_code < 500:
+                raise
+            last_exc = exc
+            log.warning("LLM call attempt %d got HTTP %d", attempt + 1, exc.response.status_code)
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout) as exc:
             last_exc = exc
             log.warning("LLM call attempt %d failed: %s", attempt + 1, exc)
-            if attempt < retries:
-                time.sleep(1.0 * (attempt + 1))
+        if attempt < retries:
+            time.sleep(1.0 * (attempt + 1))
     raise last_exc  # type: ignore[misc]
 
 

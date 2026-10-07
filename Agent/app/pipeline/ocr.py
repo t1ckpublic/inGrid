@@ -6,25 +6,31 @@
 from __future__ import annotations
 
 import io
+import threading
 from typing import Any
 
 from PIL import Image
 
 _engine = None
 _engine_error: str | None = None
+_engine_lock = threading.Lock()
 
 
 def _get_engine():
     global _engine, _engine_error
     if _engine is not None or _engine_error is not None:
         return _engine
-    try:
-        from rapidocr_onnxruntime import RapidOCR
+    # 并发扫描下多个 worker 会同时首次加载模型，加锁避免重复初始化
+    with _engine_lock:
+        if _engine is not None or _engine_error is not None:
+            return _engine
+        try:
+            from rapidocr_onnxruntime import RapidOCR
 
-        _engine = RapidOCR()
-    except Exception as exc:  # noqa: BLE001 — 任何加载失败都降级
-        _engine_error = f"{type(exc).__name__}: {exc}"
-        _engine = None
+            _engine = RapidOCR()
+        except Exception as exc:  # noqa: BLE001 — 任何加载失败都降级
+            _engine_error = f"{type(exc).__name__}: {exc}"
+            _engine = None
     return _engine
 
 

@@ -86,7 +86,6 @@ def load_term_rules() -> list[dict[str, Any]]:
                 sub_class = line
             continue
         # 代码块内容行
-        head = f"## {top_class}" if top_class and not top_class.startswith("##") else top_class
         top_key = ""
         for key in _CATEGORY_META:
             if key in (top_class or ""):

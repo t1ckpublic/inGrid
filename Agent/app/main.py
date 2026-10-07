@@ -186,8 +186,26 @@ def resume_scan(task_id: str) -> dict:
 
 @app.delete("/api/scans/{task_id}")
 def delete_scan(task_id: str) -> dict:
-    if not db.delete_record(task_id):
-        raise HTTPException(status_code=404, detail="Task not found")
+    return _delete_task(task_id, "Task not found")
+
+
+@app.delete("/api/reports/{task_id}")
+def delete_report(task_id: str) -> dict:
+    return _delete_task(task_id, "Report not found")
+
+
+def _delete_task(task_id: str, not_found: str) -> dict:
+    rec = db.get_record(task_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail=not_found)
+    # 先停掉可能存活的后台线程并等其退出，否则线程会继续 save_product 复活已删数据
+    engine.halt(task_id)
+    # 一并清理落盘的商品图，避免数据卷随删除任务数无限膨胀
+    import shutil
+
+    for p in rec["productList"]:
+        shutil.rmtree(IMAGES_DIR / str(p.get("id")), ignore_errors=True)
+    db.delete_record(task_id)
     return {"ok": True}
 
 
@@ -201,13 +219,6 @@ def list_reports() -> list[dict]:
 @app.get("/api/reports/{task_id}")
 def report_detail(task_id: str) -> dict:
     return _detail(_get_rec_or_404(task_id))
-
-
-@app.delete("/api/reports/{task_id}")
-def delete_report(task_id: str) -> dict:
-    if not db.delete_record(task_id):
-        raise HTTPException(status_code=404, detail="Report not found")
-    return {"ok": True}
 
 
 @app.get("/api/reports/{task_id}/html", response_class=HTMLResponse)
