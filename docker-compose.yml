@@ -25,7 +25,7 @@ services:
       dockerfile: UI/Dockerfile
     container_name: compliance-ui
     ports:
-      - "8080:80"
+      - "18271:80"
     depends_on:
       agent:
         condition: service_started

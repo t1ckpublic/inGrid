@@ -10,12 +10,12 @@
 docker compose up --build
 ```
 
-打开 **http://localhost:8080**
+打开 **http://localhost:18271**
 
 | 入口 | 说明 |
 |------|------|
-| `http://localhost:8080` | Web 控制台（Scan / Reports / Settings） |
-| `http://localhost:8080/api/health` | Agent 健康检查（OCR / LLM / 知识库状态） |
+| `http://localhost:18271` | Web 控制台（Scan / Reports / Settings） |
+| `http://localhost:18271/api/health` | Agent 健康检查（OCR / LLM / 知识库状态） |
 | `http://ui/demo/product.html` | 内置演示商品页（Exact Scan 直接粘贴这个 URL） |
 
 ### 可选：启用 LLM 增强
@@ -34,7 +34,7 @@ docker compose up --build
 
 ```
 ┌──────────────────────────────┐         ┌───────────────────────────────────┐
-│  UI  (nginx, :8080)          │  /api   │  Agent  (FastAPI, :8000)          │
+│  UI  (nginx, :18271)          │  /api   │  Agent  (FastAPI, :8000)          │
 │  ├─ pages/  扫描/报告/设置    │ ──────► │  ├─ engine    扫描引擎(线程/并发)  │
 │  ├─ services/ REST 客户端     │         │  ├─ pipeline.ocr   RapidOCR 中英   │
 │  └─ demo/   内置演示商品页     │         │  ├─ pipeline.rules 敏感词+四维规则 │
@@ -94,7 +94,7 @@ uvicorn app.main:app --port 8000
 
 # 前端（任意静态服务器，需把 /api 代理到 :8000，或直接调 CORS 已放开的后端）
 cd UI
-python -m http.server 8080
+python -m http.server 18271
 ```
 以下路径为工作留痕文件夹
 .traces/

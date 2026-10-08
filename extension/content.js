@@ -6,6 +6,26 @@
   'use strict';
   if (window.top !== window) return; // 只在顶层框架注入
   if (document.getElementById('cp-scan-host')) return; // 防重复注入
+  if (!isMarketplacePage()) return; // 非电商平台不显示按钮
+
+  /* 电商平台域名识别：命中域名特征才注入悬浮按钮（含本地 demo 页用于演示） */
+  function isMarketplacePage() {
+    var host = (location.hostname || '').toLowerCase();
+    if (!host) return false;
+    // 本地控制台 demo 商品页（演示/测试用）
+    if ((host === 'localhost' || host === '127.0.0.1') && location.pathname.indexOf('/demo/') === 0) return true;
+    var PATTERNS = [
+      'amazon.', 'ebay.', 'walmart.', 'shopee.', 'lazada.', 'temu.', 'myshopify.',
+      'aliexpress.', 'alibaba.', '1688.', 'taobao.', 'tmall.', 'jd.com', 'pinduoduo.',
+      'etsy.', 'shein.', 'wish.', 'mercari.', 'rakuten.', 'bestbuy.', 'target.',
+      'newegg.', 'costco.', 'flipkart.', 'coupang.', 'mercadolibre.', 'allegro.',
+      'ozon.', 'wildberries.', 'zalando.', 'wayfair.', 'shopify.', 'dhgate.', 'banggood.'
+    ];
+    for (var i = 0; i < PATTERNS.length; i++) {
+      if (host.indexOf(PATTERNS[i]) !== -1) return true;
+    }
+    return false;
+  }
 
   var host = document.createElement('div');
   host.id = 'cp-scan-host';
@@ -86,5 +106,10 @@
     );
   });
 
-  (document.body || document.documentElement).appendChild(host);
+  /* document_idle 时 body 已就绪；兜底防 SPA/异常页面 DOM 未挂载 */
+  function mount() {
+    (document.body || document.documentElement).appendChild(host);
+  }
+  if (document.body || document.documentElement) mount();
+  else document.addEventListener('DOMContentLoaded', mount, { once: true });
 })();
