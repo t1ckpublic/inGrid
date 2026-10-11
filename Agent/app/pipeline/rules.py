@@ -260,3 +260,32 @@ def dedupe_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         seen.add(key)
         out.append(f)
     return out
+
+
+# 同一问题跨来源合并时，证据保留优先级：标题 > 要点 > 描述 > 页面文本 > OCR
+_SOURCE_PRIORITY = {"product_title": 0, "bullets": 1, "product_description": 2, "page_text": 3, "ocr": 4}
+
+
+def merge_across_sources(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """同一命中跨文本来源只保留一条 finding。
+
+    规则引擎按来源分别扫描，同一个词在标题、要点、描述、页面文本里各报一条会刷屏
+    （eBay 商品页「Apple」一词曾产生 4 条重复 finding）。合并后保留优先级最高
+    来源的 source/evidence/match，全部出现位置记入 sources 字段。
+    """
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for f in findings:
+        key = (str(f.get("title")), str(f.get("category")))
+        base = merged.get(key)
+        if base is None:
+            f["sources"] = [str(f.get("source") or "")]
+            merged[key] = f
+            continue
+        src = str(f.get("source") or "")
+        if src not in base["sources"]:
+            base["sources"].append(src)
+        if _SOURCE_PRIORITY.get(src, 9) < _SOURCE_PRIORITY.get(str(base.get("source") or ""), 9):
+            base["source"] = f.get("source")
+            base["evidence"] = f.get("evidence")
+            base["match"] = f.get("match")
+    return list(merged.values())

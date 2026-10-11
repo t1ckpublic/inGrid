@@ -58,6 +58,7 @@ def review_product(product: dict, platform: str, settings: dict, make_id) -> lis
         src = source.split(":", 1)[0] if source.startswith("ocr:") else source
         findings.extend(rules.scan_text(text, src, make_id))
     findings = rules.dedupe_findings(findings)
+    findings = rules.merge_across_sources(findings)  # 同一命中跨标题/要点/描述/页面文本只留一条
 
     # 2) 自有品牌确定性降级：命中词与商品品牌/卖家/官方店一致 → Info
     data = product.get("data") or {}

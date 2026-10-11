@@ -241,7 +241,7 @@ def _image_key(url: str) -> str:
 
 
 def _img_size(url: str) -> int:
-    """从尺寸标记估计图的大小（eBay s-l1600 / Shopee resize_w797 / 阿里 1200x1200），无标记为 0。"""
+    """从尺寸标记估计图的最长边像素（eBay s-l1600 / Shopee resize_w797 / 阿里 1200x1200），无标记为 0。"""
     m = (
         re.search(r"s-l(\d{2,4})(?=\.)", url, re.I)
         or re.search(r"@resize_w(\d+)", url, re.I)
@@ -249,7 +249,9 @@ def _img_size(url: str) -> int:
     )
     if not m:
         return 0
-    return int(m.group(1)) * (int(m.group(2)) if m.lastindex and m.lastindex >= 2 and m.group(2) else 1)
+    if m.lastindex and m.lastindex >= 2 and m.group(2):
+        return max(int(m.group(1)), int(m.group(2)))
+    return int(m.group(1))
 
 _BOILER_SENT = [p.lower() for p in _CHROME_PHRASES]
 
@@ -494,7 +496,11 @@ class _ProductParser(HTMLParser):
             self._push_image(attr["data-zoom-src"])
         if attr.get("srcset"):
             self._push_srcset(attr["srcset"])
-        src = attr.get("src") or attr.get("data-src") or ""
+        # 懒加载图：src 是 1×1 占位 gif（s.gif），真图在 data-src / data-ks-lazyload（淘宝天猫图文详情）
+        for lazy_attr in ("data-src", "data-ks-lazyload"):
+            if attr.get(lazy_attr):
+                self._push_image(urljoin(self.base_url, attr[lazy_attr]))
+        src = attr.get("src") or ""
         if src:
             self._push_image(urljoin(self.base_url, src))
 
@@ -519,9 +525,12 @@ class _ProductParser(HTMLParser):
         if not re.search(r"\.(png|jpe?g|webp)(\?|!|$)", url, re.I):
             return
         key = _image_key(url)
+        size = _img_size(url)
+        if 0 < size < 300:
+            return  # 缩略图（SKU 小图 s-l140/_60x60/resize_w164 等）不进图集，把槽位留给主图与详情图
         if key in self._image_keys:
             idx = self._image_keys[key]
-            if _img_size(url) > _img_size(self.images[idx]):
+            if size > _img_size(self.images[idx]):
                 self.images[idx] = url  # 同图不同分辨率：原位换成最大那张
             return
         self._image_keys[key] = len(self.images)
@@ -690,8 +699,9 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     """从 HTML 抽取商品信息：平台画像优先，JSON-LD/OG 补充，通用解析兜底。"""
     profile = _profile_for(url)
     parser = _ProductParser(url, profile)
-    # eBay 等页面正文在 1.3MB+ 处（前几百 KB 是 CSS/JS），截断预算要覆盖真实商品区
-    parser.feed(html[:3_000_000])
+    # eBay 等页面正文在 1.3MB+ 处（前几百 KB 是 CSS/JS），实测 eBay live outerHTML 约 3.16MB；
+    # 截断预算要覆盖真实商品区并留有余量（入口上限 8MB）
+    parser.feed(html[:6_000_000])
     b = parser.buckets
 
     # 亚马逊画廊补全：<img> 只能抓到主图（缩略图小尺寸被 _IMAGE_DENY 过滤），
@@ -789,9 +799,9 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
         "specs": [],
         "images": len(parser.images),
         "pageText": page_text,
-        # 高清图优先：按尺寸标记降序（稳定排序，同尺寸保持解析顺序），再截前 12 张。
-        # 修复 eBay 保存页场景：本地缩略图在 HTML 中靠前，把 data-zoom-src 的 s-l1600 原图挤出截取窗口。
-        "imageUrls": sorted(parser.images, key=_img_size, reverse=True)[:12],
+        # 图集保持 DOM 顺序（画廊主图在前、图文详情在后），截取前 12 张；
+        # 缩略图已在收集时按尺寸下限剔除，同图多分辨率已折叠为最大那张
+        "imageUrls": parser.images[:12],
         "platformProfile": (profile or {}).get("name", "generic"),
     }
 
