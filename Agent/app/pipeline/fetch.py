@@ -53,6 +53,7 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "brand_classes": ["x-item-title__brand"],
         "seller_classes": ["x-sellercard-atf__info__about-seller", "mbg-nw"],
         "image_classes": ["ux-image-carousel-item", "vi-image-gallery"],
+        "image_exclude_class_prefixes": ["fdbk", "feedback-media"],  # 买家反馈图不进商品图集
         "content_ids": ["CenterPanelInternal", "mainContent"],
         # Item specifics：--features 区内每个 col 是 <dt>标签</dt><dd>值</dd> 一对；
         # 值里带 infotip 气泡说明，只取前两段（标签+值）
@@ -79,6 +80,10 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "price_classes": ["price"],
         # Shopee 的 li 多为导航/推荐位噪声，要点优先取描述里的 • 条目
         "prefer_desc_bullets": True,
+        # 店铺名是哈希类名，改从店铺链接 slug 提取；官方店看 Mall 徽章节点
+        "seller_url_regex": r"https?://shopee\.[a-z.]+/([a-z0-9_-]{3,40})(?:[?\"']|$)",
+        "official_marker": "official-shop-new-badge",
+        "image_exclude_class_prefixes": ["page-product__shop", "rating-media-list", "shopee-product-rating"],
         "content_ids": ["main"],
         "link_patterns": ["-i."],
     },
@@ -116,6 +121,7 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "seller_classes": ["top-shop-info"],
         "image_ids": ["spec-img"],
         "image_classes": ["zoom-img"],
+        "image_exclude_class_prefixes": ["comment-root", "everyone-reviews"],  # 买家评价区
         "pair_within_class_prefixes": ["highlight-attrs"],
         "pair_item_classes": ["item"],
         "pair_swap": True,
@@ -128,6 +134,9 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "prefer_html_title": True,
         "price_classes": ["price-wrapper", "price-value"],
         "price_class_prefixes": ["highlightPrice--", "normalPrice--"],
+        # 中文平台图文详情（descV8 组件）：文字进描述桶，图片照常收集
+        "desc_class_prefixes": ["descV8-"],
+        "image_exclude_class_prefixes": ["comments--", "Comment--", "imprItem--"],  # 买家评论区
         "pair_item_class_prefixes": ["generalParamsInfoItem--"],
         # 重点参数区 DOM 是值在前、标签在后
         "pair_item_swap_class_prefixes": ["emphasisParamsInfoItem--"],
@@ -139,6 +148,8 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "prefer_html_title": True,
         "title_class_prefixes": ["MainTitle--", "mainTitle--", "ItemTitle--"],
         "price_class_prefixes": ["highlightPrice--", "normalPrice--"],
+        "desc_class_prefixes": ["descV8-"],
+        "image_exclude_class_prefixes": ["comments--", "Comment--", "imprItem--"],  # 买家评论区
         "pair_item_class_prefixes": ["generalParamsInfoItem--"],
         "pair_item_swap_class_prefixes": ["emphasisParamsInfoItem--"],
         "link_patterns": ["detail.tmall.com", "item.htm"],
@@ -210,11 +221,35 @@ _AMAZON_SIZE = re.compile(r"\._[^./]+_\.(jpg|jpeg|png|webp)$", re.I)
 _AMAZON_HIRES = re.compile(r'"hiRes"\s*:\s*"(https?://[^"]+\.(?:jpg|jpeg|png|webp))"', re.I)
 _AMAZON_LARGE = re.compile(r'"large"\s*:\s*"(https?://[^"]+\.(?:jpg|jpeg|png|webp))"', re.I)
 
+# 各平台同图多尺寸标记：折叠成同一键，避免一张图按分辨率重复下载
+_EBAY_SIZE = re.compile(r"s-l\d{2,4}(?=\.)", re.I)          # eBay：s-l140 / s-l500 / s-l1600
+_SHOPEE_SIZE = re.compile(r"@resize_w\d+[^.]*(?=\.)", re.I)  # Shopee：@resize_w797_nl
+_TB_SIZE = re.compile(r"_\d{2,4}x\d{2,4}[^/]*$")             # 阿里系：.jpg_200x200q90.jpg
+
+# 元素 style 里的背景图（京东画廊/详情图是 background-image，没有 <img>）
+_BG_URL = re.compile(r"url\(\s*['\"]?([^)'\"\s]+)")
+
 
 def _image_key(url: str) -> str:
-    """图片 URL 唯一键：去 query/fragment，并折叠亚马逊尺寸标记。"""
+    """图片 URL 唯一键：去 query/fragment，并折叠各平台尺寸标记。"""
     clean = url.split("?")[0].split("#")[0]
-    return _AMAZON_SIZE.sub(r".\1", clean)
+    clean = _AMAZON_SIZE.sub(r".\1", clean)
+    clean = _EBAY_SIZE.sub("s-l", clean)
+    clean = _SHOPEE_SIZE.sub("", clean)
+    clean = _TB_SIZE.sub("", clean)
+    return clean
+
+
+def _img_size(url: str) -> int:
+    """从尺寸标记估计图的大小（eBay s-l1600 / Shopee resize_w797 / 阿里 1200x1200），无标记为 0。"""
+    m = (
+        re.search(r"s-l(\d{2,4})(?=\.)", url, re.I)
+        or re.search(r"@resize_w(\d+)", url, re.I)
+        or re.search(r"_(\d{2,4})x(\d{2,4})[^/]*$", url)
+    )
+    if not m:
+        return 0
+    return int(m.group(1)) * (int(m.group(2)) if m.lastindex and m.lastindex >= 2 and m.group(2) else 1)
 
 _BOILER_SENT = [p.lower() for p in _CHROME_PHRASES]
 
@@ -307,7 +342,7 @@ class _ProductParser(HTMLParser):
         self.h1: list[str] = []
         self.list_items: list[str] = []
         self.images: list[str] = []
-        self._image_keys: set[str] = set()
+        self._image_keys: dict[str, int] = {}  # 折叠键 → images 下标（同图取最大分辨率）
         self.text_parts: list[str] = []
         # 平台桶
         self.buckets: dict[str, list[str]] = {"title": [], "price": [], "bullets": [], "desc": [], "brand": [], "seller": [], "page": []}
@@ -433,6 +468,15 @@ class _ProductParser(HTMLParser):
             self._buf = []
         elif tag == "img":
             self._handle_img(attr)
+        elif tag == "link" and attr.get("imagesrcset"):
+            self._push_srcset(attr["imagesrcset"])  # Shopee 主图在 <link rel=preload imagesrcset>
+        elif tag == "source" and attr.get("srcset"):
+            self._push_srcset(attr["srcset"])  # <picture><source srcset>
+        # 京东等平台的画廊/详情图是元素背景图，不在 <img> 里
+        style = attr.get("style", "")
+        if "url(" in style:
+            for u in _BG_URL.findall(style):
+                self._push_image(urljoin(self.base_url, u))
 
     def _handle_img(self, attr: dict[str, str]):
         # 平台动态图 JSON（Amazon data-a-dynamic-image: {"https://...": [w,h], ...}）
@@ -445,20 +489,50 @@ class _ProductParser(HTMLParser):
                         self._push_image(u)
                 except (json.JSONDecodeError, TypeError, IndexError):
                     pass
+        # eBay 高清原图在 data-zoom-src；部分站点真图在 srcset（src 只是占位图）
+        if attr.get("data-zoom-src"):
+            self._push_image(attr["data-zoom-src"])
+        if attr.get("srcset"):
+            self._push_srcset(attr["srcset"])
         src = attr.get("src") or attr.get("data-src") or ""
         if src:
             self._push_image(urljoin(self.base_url, src))
 
+    def _image_excluded(self) -> bool:
+        """当前元素是否在评论/店铺装修等非商品图区域（画像 image_exclude_class_prefixes）。"""
+        prefixes = self.profile.get("image_exclude_class_prefixes", [])
+        if not prefixes:
+            return False
+        for _tag, eid, ecls, _ in self._stack:
+            if ecls and any(t.startswith(p) for t in ecls.split() for p in prefixes):
+                return True
+        return False
+
     def _push_image(self, url: str):
         if url.startswith("data:") or _IMAGE_DENY.search(url):
             return
-        if not re.search(r"\.(png|jpe?g|webp)(\?|$)", url, re.I):
+        if self._image_excluded():
+            return  # 顾客评论图、店铺 logo 等不进商品图集
+        # 京东/阿里图床常给 .jpg.avif 双后缀：去掉 avif/heic 尾巴取回原始格式（可下载可 OCR）
+        url = re.sub(r"\.(avif|heic)$", "", url, flags=re.I)
+        # 京东图床后缀形如 .jpg!cc_350x350，! 前即为真实扩展名
+        if not re.search(r"\.(png|jpe?g|webp)(\?|!|$)", url, re.I):
             return
         key = _image_key(url)
         if key in self._image_keys:
-            return  # 同图不同分辨率/尺寸：只保留第一次（即最大分辨率）
-        self._image_keys.add(key)
+            idx = self._image_keys[key]
+            if _img_size(url) > _img_size(self.images[idx]):
+                self.images[idx] = url  # 同图不同分辨率：原位换成最大那张
+            return
+        self._image_keys[key] = len(self.images)
         self.images.append(url)
+
+    def _push_srcset(self, srcset: str):
+        """srcset 按升序列多分辨率：倒序取，尺寸折叠后只留最大那张。"""
+        for part in reversed(srcset.split(",")):
+            url = part.strip().split(" ")[0]
+            if url:
+                self._push_image(urljoin(self.base_url, url))
 
     def handle_endtag(self, tag: str):
         if self._stack:
@@ -664,6 +738,15 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     if not brand:
         brand = node.get("brand", {}).get("name") if isinstance(node.get("brand"), dict) else (node.get("brand") or "")
     seller, official_store = _extract_seller(b["seller"], b["brand"])
+    if not seller and (profile or {}).get("seller_url_regex"):
+        # Shopee 等店铺名是哈希类名：从店铺链接 slug 提取（跳过类目链接）
+        for m in re.finditer(profile["seller_url_regex"], html):
+            slug = m.group(1)
+            if "cat." not in slug and not slug.startswith(("search", "m.")):
+                seller = slug[:80]
+                break
+    if not official_store and (profile or {}).get("official_marker"):
+        official_store = profile["official_marker"] in html  # Shopee Mall 官方店徽章节点
 
     description = " ".join(b["desc"]) if b["desc"] else (node.get("description") or parser.meta.get("og:description") or "")
     # 无五点说明的平台（Shopee/eBay 等）：描述里的 • 条目可拆成要点
@@ -706,7 +789,9 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
         "specs": [],
         "images": len(parser.images),
         "pageText": page_text,
-        "imageUrls": parser.images[:12],
+        # 高清图优先：按尺寸标记降序（稳定排序，同尺寸保持解析顺序），再截前 12 张。
+        # 修复 eBay 保存页场景：本地缩略图在 HTML 中靠前，把 data-zoom-src 的 s-l1600 原图挤出截取窗口。
+        "imageUrls": sorted(parser.images, key=_img_size, reverse=True)[:12],
         "platformProfile": (profile or {}).get("name", "generic"),
     }
 
