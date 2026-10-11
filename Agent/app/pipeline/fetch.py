@@ -253,6 +253,25 @@ def _img_size(url: str) -> int:
         return max(int(m.group(1)), int(m.group(2)))
     return int(m.group(1))
 
+def _upscale_image_url(url: str, platform: str) -> str:
+    """把缩略图 URL 改写为原图：各平台图床按尺寸标记出图，去掉/替换标记即得原图。
+
+    实测：Shopee @resize_w164 去后缀 2.5KB→33KB；阿里 _NxM 后缀去掉得原图；
+    京东 !cc_350x350 处理后缀去掉得原图；eBay s-l140/500 统一升到 s-l1600。
+    画廊小图（Shopee 多色 SKU 图等）升级为可用原图，不再因尺寸下限被丢弃。
+    """
+    clean = url.split("#")[0]
+    if platform == "ebay":
+        return _EBAY_SIZE.sub("s-l1600", clean)
+    if platform == "shopee":
+        return _SHOPEE_SIZE.sub("", clean)
+    if platform in ("taobao", "tmall"):
+        return _TB_SIZE.sub("", clean)
+    if platform == "jd":
+        return re.sub(r"![^/]*$", "", clean)  # 京东文件名不含 !，! 后必是处理后缀
+    return url
+
+
 _BOILER_SENT = [p.lower() for p in _CHROME_PHRASES]
 
 # 各平台 <title>/og:title 的站点后缀与营销尾巴（"-淘宝网"、"| eBay"、"【行情 报价 价格 评测】-京东"等）
@@ -519,6 +538,8 @@ class _ProductParser(HTMLParser):
             return
         if self._image_excluded():
             return  # 顾客评论图、店铺 logo 等不进商品图集
+        # 缩略图先升级为原图（尺寸标记改写），同图的不同分辨率自然折叠成一个键
+        url = _upscale_image_url(url, (self.profile or {}).get("name", ""))
         # 京东/阿里图床常给 .jpg.avif 双后缀：去掉 avif/heic 尾巴取回原始格式（可下载可 OCR）
         url = re.sub(r"\.(avif|heic)$", "", url, flags=re.I)
         # 京东图床后缀形如 .jpg!cc_350x350，! 前即为真实扩展名
@@ -527,7 +548,7 @@ class _ProductParser(HTMLParser):
         key = _image_key(url)
         size = _img_size(url)
         if 0 < size < 300:
-            return  # 缩略图（SKU 小图 s-l140/_60x60/resize_w164 等）不进图集，把槽位留给主图与详情图
+            return  # 未知平台缩略图兜底剔除（已知平台已在上面升级为原图）
         if key in self._image_keys:
             idx = self._image_keys[key]
             if size > _img_size(self.images[idx]):

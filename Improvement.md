@@ -1,27 +1,21 @@
 # 关于新建
 1. shopee平台的问题：
    ```
-      1. 没有正确获得图片，一张都没有：出现点：<div class="flex flex-column">...</div>
-      2. 没有正确获得商家信息，导致一直误判Nike为违规词
+      1. 商品图不止有一张
    ```
-2. ebay平台的问题：
+
+2. taobao平台问题：
    ```
-      1. 同样没有获取图片，一张都没有。出现点：<div class="x-photos-min-view filmstrip filmstrip-x" style="--filmstrip-image-size: 80px;" data-testid="x-photos-min-view">...</div>
-      2. 这个平台比较特殊，有二手货，出现关键词不一定违规，所以需要查这个平台相关的政策，添加到agent文件夹的references里
+      1. 图文详情里的图片没有拾取到
    ```
-3. taobao平台问题：
+3. tmall平台问题：
    ```
-      1. 图片提取把顾客的评论图也拉取到了，修正
-      2. 中文电商平台普遍有图文详情，需要你添加进提取里。出现点：<div class="descVB-container">...</div>
+      1. 图文详情里的图片只拾取了一张
    ```
-4. tmall平台问题：
+4. jd平台问题：
    ```
-      1. 图片提取把顾客的评论图也拉取到了，修正
-      2. 中文电商平台普遍有图文详情，需要你添加进提取里。出现点：<div data-tabindex="2" class="tabDetailItem--vGqV7O5F" data-before-current-y="983.59375">...</div>
-   ```
-5. jd平台问题：
-   ```
-      1. 同样没有获取图片，一张都没有。出现点：<div class="_gallery_1jsf9_1">...</div>
+      1. 京东平台的图文详情在商品详情下方，没有拾取到
+      2. 商品图拾取的不正确
    ```
 
 # 关于项目

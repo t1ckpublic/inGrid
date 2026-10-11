@@ -49,23 +49,33 @@ def test_lazy_data_src_collected_over_placeholder():
     assert not any(u.endswith("s.gif") for u in p["imageUrls"])
 
 
-def test_thumbnail_size_floor():
-    """带尺寸标记的缩略图（<300px）剔除，主图保留。"""
+def test_thumbnail_upscaled_to_original():
+    """各平台缩略图升级为原图：尺寸标记被改写/去除，同图折叠成一张。"""
     html = """
     <html><body><main>
       <h1>测试商品</h1>
       <img src="https://i.ebayimg.com/images/g/abc/s-l140.webp">
       <img src="https://i.ebayimg.com/images/g/abc/s-l1600.webp">
-      <img src="https://img.alicdn.com/x.jpg_60x60q90.jpg">
-      <img src="https://img.alicdn.com/x.jpg_800x800q90.jpg">
     </main></body></html>
     """
     p = extract_product(html, "https://www.ebay.com/itm/1")
     urls = p["imageUrls"]
     assert any("s-l1600" in u for u in urls)
-    assert not any("s-l140" in u for u in urls)
-    assert not any("_60x60" in u for u in urls)
-    assert any("_800x800" in u for u in urls)
+    assert not any("s-l140" in u for u in urls)  # 小图已升级，不再以小尺寸留存
+    assert len(urls) == 1  # 同图两个分辨率折叠成一张
+
+    html_tb = """
+    <html><body><main>
+      <h1>测试商品</h1>
+      <img src="https://img.alicdn.com/x.jpg_60x60q90.jpg">
+      <img src="https://img.alicdn.com/x.jpg_800x800q90.jpg">
+    </main></body></html>
+    """
+    p2 = extract_product(html_tb, "https://item.taobao.com/item.htm?id=1")
+    urls2 = p2["imageUrls"]
+    assert any(u.endswith("/x.jpg") for u in urls2)  # 去尺寸后缀得原图
+    assert not any("_60x60" in u or "_800x800" in u for u in urls2)
+    assert len(urls2) == 1
 
 
 def test_comment_images_excluded():

@@ -83,9 +83,36 @@
     label.innerHTML = on ? '<span class="spin"></span>' : '合规审查';
   }
 
-  btn.addEventListener('click', function () {
-    if (busy) return;
-    setBusy(true);
+  /* 抓取前先自动滚动整页：淘宝/天猫/京东的图文详情、Shopee 画廊多图等是懒渲染的，
+   * 不滚动就不在 DOM 里，outerHTML 自然抓不到。逐步滚到底部（页面高度稳定为止），
+   * 停顿让懒加载图完成渲染，再回顶部抓取。最多约 15 秒兜底。 */
+  function autoScrollThenCapture(done) {
+    var y = 0;
+    var rounds = 0;
+    var lastHeight = -1;
+    var stable = 0;
+    function step() {
+      var doc = document.documentElement;
+      var height = Math.max(doc.scrollHeight, document.body ? document.body.scrollHeight : 0);
+      window.scrollTo(0, y);
+      y += Math.round(window.innerHeight * 0.8);
+      rounds += 1;
+      if (height === lastHeight) stable += 1;
+      else { stable = 0; lastHeight = height; }
+      var reachedEnd = y >= height && stable >= 2; // 到底且高度不再增长（防无限流推荐页）
+      if (reachedEnd || rounds >= 40) {
+        setTimeout(function () {
+          window.scrollTo(0, 0);
+          done();
+        }, 1200); // 给懒加载图留渲染时间
+        return;
+      }
+      setTimeout(step, 320);
+    }
+    step();
+  }
+
+  function captureAndSend() {
     var html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
     chrome.runtime.sendMessage(
       { type: 'scan-page', url: location.href, html: html },
@@ -104,6 +131,13 @@
         }
       }
     );
+  }
+
+  btn.addEventListener('click', function () {
+    if (busy) return;
+    setBusy(true);
+    label.innerHTML = '<span class="spin"></span>滚动加载…';
+    autoScrollThenCapture(captureAndSend);
   });
 
   /* document_idle 时 body 已就绪；兜底防 SPA/异常页面 DOM 未挂载 */
