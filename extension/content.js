@@ -100,7 +100,7 @@
             '<a href="' + resp.reportUrl + '" target="_blank" rel="noopener">查看审查进度 →</a>');
         } else {
           showToast('发送失败：' + ((resp && resp.error) || '未知错误') +
-            '<br>请确认后端已启动（默认 localhost:18272）', true);
+            '<br>请确认后端已启动（默认 localhost:18271）', true);
         }
       }
     );

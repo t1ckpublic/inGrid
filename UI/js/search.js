@@ -104,7 +104,7 @@
     }
   }
 
-  /* ---------- local image upload ---------- */
+  /* ---------- 本地图片上传 ---------- */
   function imageError(message) {
     el('image-error').textContent = message || '';
     el('image-error').classList.toggle('hidden', !message);

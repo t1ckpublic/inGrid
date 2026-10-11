@@ -438,7 +438,7 @@ def _refresh_search_progress(task_id: str, shared: dict) -> None:
     db.save_task(task)
 
 
-# ---------------------------------------------------------------- local images
+# ---------------------------------------------------------------- 本地图片
 
 IMAGE_STAGES = ["Image loading", "OCR processing", "Text compliance analysis", "Visual compliance analysis", "Report generation"]
 
@@ -464,8 +464,8 @@ def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", d
         "pendingProducts": 1, "failedProducts": 0, "completedProducts": 0, "findingsCount": 0,
         "coverage": image_review.coverage(product),
     }
-    # Publication and worker registration are one lifecycle operation. Once a
-    # task is discoverable, stop/resume/delete must see its first stop event.
+    # 任务发布与线程注册是一个生命周期操作：
+    # 任务一旦可被发现，停止/恢复/删除就必须看到它的第一个停止事件
     with _image_lifecycle_lock:
         try:
             product["data"]["imageFiles"] = [ocr.save_image(product["id"], i, blob) for i, blob in enumerate(blobs)]
@@ -488,8 +488,8 @@ def _run_images(task_id: str, stop: threading.Event) -> None:
     settings = db.get_settings()
     findings: list[dict] = []
     rules_done = False
-    # Re-run from the immutable uploaded files. One atomic checkpoint replaces
-    # findings, eliminating duplicates on resume or process restart.
+    # 从不可变的落盘原图整体重跑：一次原子检查点替换全部 findings，
+    # 恢复或进程重启后不会产生重复
     task.update(findings=[], findingsCount=0, error=None, completedProducts=0, pendingProducts=1)
     task["stages"] = [{"name": n, "status": "pending", "startedAt": None, "finishedAt": None} for n in IMAGE_STAGES]
     product.update(ocr=[], vision=[], textReview=[], findingIds=[], findingCount=0, riskLevel="none", status="scanning")
@@ -527,7 +527,7 @@ def _run_images(task_id: str, stop: threading.Event) -> None:
             elif i == 2:
                 findings = image_review.rule_review(product, task["platform"], lambda: db.uid("FND"))
                 rules_done = True
-                # Strict contextual review keeps every image reference independent.
+                # 严格的上下文审查：每张图的引用保持独立
                 for result in product["ocr"]:
                     if stop.is_set():
                         return
@@ -599,7 +599,7 @@ def halt(task_id: str, timeout: float = 8.0) -> None:
     rec = db.get_record(task_id)
     if rec and rec["task"].get("type") == "images":
         stop_images(task_id)
-        return  # No wait for a remote call: guarded writes cannot revive the task.
+        return  # 无需等待远程调用：受守卫的写入无法复活该任务
     _pending_html.pop(task_id, None)
     with _lock:
         event = _stops.get(task_id)
@@ -618,7 +618,7 @@ def stop_images(task_id: str) -> dict | None:
 
 
 def delete_images(task_id: str) -> bool:
-    """Serialize deletion with image stop/resume, not with remote calls."""
+    """删除与图片任务的停止/恢复串行化，而不是与远程调用串行化。"""
     import shutil
     from .config import IMAGES_DIR
 
@@ -641,8 +641,8 @@ def resume_images(task_id: str) -> dict | None:
         task = rec["task"]
         if task["status"] != "stopped":
             return task
-        # An old model call may still be finishing; its own stop event fences all
-        # its writes even after this new worker makes the task running again.
+        # 旧的模型调用可能还在收尾；它自己的停止事件会拦下它的全部写入，
+        # 即使新线程已把任务重新置为 running
         task.update(status="running", finishedAt=None, error=None)
         db.save_task(task)
         _launch(task_id, _run_images)

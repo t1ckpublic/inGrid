@@ -77,8 +77,8 @@ def test_creation_publication_and_first_worker_registration_are_serialized(monke
     try:
         assert published.wait(3)
         task_id = db.list_records()[0]["task"]["id"]
-        # Creation already published the record, but must retain the lifecycle
-        # lock until its first event is registered. Stop/resume cannot overtake it.
+        # 创建时记录已发布，但在第一个事件注册前必须持有生命周期锁，
+        # 停止/恢复不能抢在它前面
         acquired = engine._image_lifecycle_lock.acquire(blocking=False)
         if acquired:
             engine._image_lifecycle_lock.release()
@@ -416,7 +416,7 @@ def test_api_report_images_status_settings_and_legacy_regression(monkeypatch):
         monkeypatch.setattr(engine, "_launch", lambda *a: None)
         assert client.post("/api/scans/exact", json={"target": "https://example.com/item"}).json()["type"] == "exact"
         assert client.post("/api/scans/search", json={"platform": "Amazon", "keyword": "cotton"}).json()["type"] == "search"
-        # Legacy reports preserve their old behavior (no image-specific coverage inference).
+        # 旧类型报告保持原有行为（不做图片任务特有的覆盖推断）
         exact = db.list_records()[1]
         data = report.build_report_data(exact["task"], exact["productList"], [], settings)
         assert "image_evidence" not in data

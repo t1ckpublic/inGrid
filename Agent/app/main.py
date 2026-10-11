@@ -161,7 +161,7 @@ def _validate_image_uploads(files: list[UploadFile]) -> list[bytes]:
         for upload in files:
             if not upload.filename or len(upload.filename) > 255:
                 raise HTTPException(status_code=422, detail="invalid upload filename")
-            # Never use client filename as a storage path or extension.
+            # 客户端文件名绝不用作存储路径或扩展名
             blob = upload.file.read(image_review.MAX_FILE_BYTES + 1)
             if len(blob) > image_review.MAX_FILE_BYTES:
                 raise HTTPException(status_code=413, detail="each image exceeds 8 MiB")

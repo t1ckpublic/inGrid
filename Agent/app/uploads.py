@@ -1,4 +1,4 @@
-"""Bound real multipart body bytes before FastAPI/Starlette parse any uploads."""
+"""在 FastAPI/Starlette 解析任何上传之前，先按真实字节数限制 multipart 请求体。"""
 from __future__ import annotations
 
 import tempfile
@@ -10,10 +10,10 @@ from .pipeline.image_review import MAX_REQUEST_BYTES
 
 
 class ImageUploadLimitMiddleware:
-    """Spool a bounded body first, including chunked requests with lying headers.
+    """先把请求体按上限缓存下来，包括 Content-Length 造假的 chunked 请求。
 
-    This deliberately precedes multipart parsing: no parser-owned temporary files
-    exist on a 413, and request bodies beyond the cap never reach the route.
+    刻意先于 multipart 解析执行：413 时不存在解析器持有的临时文件，
+    超过上限的请求体永远到不了路由处理函数。
     """
 
     def __init__(self, app):

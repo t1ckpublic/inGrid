@@ -35,7 +35,7 @@
     var opts = { method: method, headers: { 'Accept': 'application/json' } };
     if (body !== undefined) {
       if (typeof FormData !== 'undefined' && body instanceof FormData) {
-        opts.body = body; // Browser supplies the multipart boundary.
+        opts.body = body; // boundary 由浏览器自动生成
       } else {
         opts.headers['Content-Type'] = 'application/json';
         opts.body = JSON.stringify(body);

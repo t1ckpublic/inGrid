@@ -67,7 +67,7 @@ def test_stop_resume_and_restart_are_safe():
     assert resumed["status"] == "running"
     rec = wait(task["id"])
     assert rec["task"]["status"] in {"completed", "failed"}
-    # A restarted service fences running records without deleting uploaded evidence.
+    # 重启的服务会隔离运行中的记录，但不会删除已上传的证据
     rec["task"]["status"] = "running"
     db.save_task(rec["task"])
     assert engine.mark_interrupted() >= 1

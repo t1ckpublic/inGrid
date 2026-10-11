@@ -224,7 +224,7 @@ def get_settings() -> dict:
     with _lock:
         row = _conn.execute("SELECT data FROM settings WHERE id = 1").fetchone()
     settings = _load(row["data"]) if row else json.loads(json.dumps(DEFAULT_SETTINGS))
-    # Old records have no vision section: never borrow the text model's credentials.
+    # 旧记录没有 vision 段：绝不借用文本模型的凭据
     vision = settings.setdefault("vision", {})
     for key, val in DEFAULT_SETTINGS["vision"].items():
         vision.setdefault(key, val)

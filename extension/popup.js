@@ -1,7 +1,7 @@
 /* popup：查看/修改后端地址（chrome.storage.sync 持久化，background 读取）。 */
 (function () {
   'use strict';
-  var DEFAULT_BACKEND = 'http://localhost:18272';
+  var DEFAULT_BACKEND = 'http://localhost:18271';
   var input = document.getElementById('backend');
   var openApp = document.getElementById('open-app');
 

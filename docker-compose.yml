@@ -1,13 +1,15 @@
-name: compliance-scanner-images-20261010
+name: compliance-scanner
 
 services:
   agent:
     build: ./Agent
+    container_name: compliance-agent
     environment:
       # LLM 增强（可选）：不配则自动走内置规则引擎，系统仍可完整运行
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
       LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      # 视觉模型（可选）：仅用于上传图片的画面审查，与文本 LLM 独立
       VISION_API_KEY: ${VISION_API_KEY:-}
       VISION_BASE_URL: ${VISION_BASE_URL:-}
       VISION_MODEL: ${VISION_MODEL:-}
@@ -25,8 +27,9 @@ services:
     build:
       context: .
       dockerfile: UI/Dockerfile
+    container_name: compliance-ui
     ports:
-      - "18272:80"
+      - "18271:80"
     depends_on:
       agent:
         condition: service_started

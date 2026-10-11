@@ -2,7 +2,7 @@
  * 接收 content script 的页面源码，POST 到后端 /api/scans/page。
  * 后端地址默认 localhost:8080，可在扩展 popup 中修改（chrome.storage.sync）。
  */
-const DEFAULT_BACKEND = "http://localhost:18272";
+const DEFAULT_BACKEND = "http://localhost:18271";
 
 async function backendBase() {
   const { backendUrl } = await chrome.storage.sync.get("backendUrl");

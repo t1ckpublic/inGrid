@@ -1,8 +1,4 @@
-# 跨境电商多语种合规审查平台 · 图片审查版（2026-10-10）
-
-此目录是原项目的独立副本。默认在 **WSL Docker Compose** 中部署到 `http://localhost:18272`，不替换原 `18271` 服务；Compose 项目与数据卷均独立。
-
-新增入口位于原网页 **文本直审下方**：本地上传同一商品的多张图片，执行 OCR 文字与独立视觉模型画面审查。详见 [图片审查部署说明.md](图片审查部署说明.md)。
+# 跨境电商多语种合规审查平台
 
 **OCR（识别商品图/单据文字）+ LLM/RAG（多语种合规审查、敏感词识别、自动生成审查报告）** 的全栈 Docker 应用。
 
@@ -14,12 +10,12 @@
 docker compose up --build
 ```
 
-打开 **http://localhost:18272**
+打开 **http://localhost:18271**
 
 | 入口 | 说明 |
 |------|------|
-| `http://localhost:18272` | Web 控制台（Scan / Reports / Settings） |
-| `http://localhost:18272/api/health` | Agent 健康检查（OCR / LLM / 知识库状态） |
+| `http://localhost:18271` | Web 控制台（Scan / Reports / Settings） |
+| `http://localhost:18271/api/health` | Agent 健康检查（OCR / LLM / 知识库状态） |
 | `http://ui/demo/product.html` | 内置演示商品页（Exact Scan 直接粘贴这个 URL） |
 
 ### 可选：启用 LLM 增强
@@ -38,7 +34,7 @@ docker compose up --build
 
 ```
 ┌──────────────────────────────┐         ┌───────────────────────────────────┐
-│  UI  (nginx, :18272)          │  /api   │  Agent  (FastAPI, :8000)          │
+│  UI  (nginx, :18271)          │  /api   │  Agent  (FastAPI, :8000)          │
 │  ├─ pages/  扫描/报告/设置    │ ──────► │  ├─ engine    扫描引擎(线程/并发)  │
 │  ├─ services/ REST 客户端     │         │  ├─ pipeline.ocr   RapidOCR 中英   │
 │  └─ demo/   内置演示商品页     │         │  ├─ pipeline.rules 敏感词+四维规则 │
@@ -58,10 +54,11 @@ docker compose up --build
 
 - **Exact Scan**：粘贴商品 URL → 8 阶段流水线（URL 校验 → 页面发现 → 商品识别 → 信息抽取 → 图片提取 → OCR → 合规分析 → 报告生成）。真实抓取页面、解析 JSON-LD/OG 结构化数据、下载图片、OCR 识别图中文字（中英）、规则+LLM 审查。
 - **Search Scan**：平台 + 关键词 → DuckDuckGo 站内搜索真实发现商品页 → 并发分析（并发数可在 Settings 调）。搜索不可达时自动降级到内置 demo 目录（任务中标注 `demoFallback`），流水线其余环节照常真实执行。
+- **商品图片审查**：新建页文本直审下方上传同一商品的 1–8 张图片（JPEG/PNG/WebP，单张 ≤ 8 MiB、合计 ≤ 32 MiB）→ 5 阶段流水线（图片加载 → OCR → 文字合规分析 → 视觉画面分析 → 报告生成）。视觉模型独立配置（设置页或 `VISION_*` 环境变量），与文本 LLM 互不借用；未配置时本地 OCR + 规则照常产出，但报告如实标记「审查不完整」，不得判定通过。
 - **文本直审（Quick Review）**：粘贴任意语种文案，立即返回敏感词/合规扫描结果与整体评级。
 - **报告**：任务级报告含严重度统计、逐条 findings（定位原文 + 法规依据 + 整改建议）；一键下载 **HTML 可视化报告**（原图热点框高亮违规文字区域 + 检测覆盖声明）。
 - **停止/恢复**：运行中的扫描可 Stop，随时 Resume；服务重启后遗留任务自动标记为 stopped。
-- **设置**：LLM（OpenAI 兼容）/ OCR / 扫描参数在线配置，Test Connection 为真实探测。
+- **设置**：LLM（OpenAI 兼容）/ 视觉模型 / OCR / 扫描参数在线配置，Test Connection 为真实探测。
 
 ## 风险覆盖（四维度）
 
@@ -100,7 +97,7 @@ uvicorn app.main:app --port 8000
 
 # 前端（任意静态服务器，需把 /api 代理到 :8000，或直接调 CORS 已放开的后端）
 cd UI
-python -m http.server 18272
+python -m http.server 18271
 ```
 以下路径为工作留痕文件夹
 .traces/

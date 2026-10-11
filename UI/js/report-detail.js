@@ -287,7 +287,7 @@
     return html;
   }
 
-  /* ---------- uploaded image report (persisted coverage, never inferred from settings) ---------- */
+  /* ---------- 上传图片报告（覆盖声明取自落库快照，不从设置推断） ---------- */
   function coverageList(items, fallback) {
     if (!Array.isArray(items) || !items.length) return '<p class="hint">' + ui.esc(fallback) + '</p>';
     return '<ul class="coverage-list">' + items.map(function (item) {

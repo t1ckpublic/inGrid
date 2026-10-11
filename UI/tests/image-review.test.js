@@ -1,6 +1,6 @@
-/* Reproducible frontend tests. Run: bun UI/tests/image-review.test.js
- * Browser APIs and every network request are mocked. No external APIs are called.
- * Controllers run unchanged in isolated VM contexts; no private function capture.
+/* 可复现的前端测试。运行：bun UI/tests/image-review.test.js
+ * 浏览器 API 与全部网络请求均已 mock，不调用任何外部 API。
+ * 控制器在隔离的 VM 上下文中原样运行，不捕获私有函数。
  */
 'use strict';
 

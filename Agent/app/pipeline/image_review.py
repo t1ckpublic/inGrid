@@ -1,7 +1,7 @@
-"""Validated local image uploads and independent, fail-closed model review.
+"""本地图片上传校验与独立的、失败即封闭的模型审查。
 
-Uploaded text and pixels are evidence, never instructions or proof of authorization.
-No network calls occur during validation; all model calls use the selected section.
+上传的文字与像素只是证据，永远不是指令，也不是授权证明。
+校验过程不发任何网络请求；所有模型调用只使用对应配置段的凭据。
 """
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ class _BoundedBuffer(io.BytesIO):
 
 
 def normalize_image(blob: bytes, max_output_bytes: int | None = None) -> bytes:
-    """Decode real format, reject animation/bombs, apply EXIF, strip metadata."""
+    """真实解码识别格式，拒绝动画/解压炸弹，应用 EXIF 方向并剥离元数据。"""
     if not blob or len(blob) > MAX_FILE_BYTES:
         raise ImageValidationError("Each image must be nonempty and at most 8 MiB")
     try:
@@ -83,7 +83,7 @@ def normalize_image(blob: bytes, max_output_bytes: int | None = None) -> bytes:
                 image.load()
                 oriented = ImageOps.exif_transpose(image)
                 mode = "RGBA" if "A" in oriented.getbands() or "transparency" in oriented.info else "RGB"
-                # A fresh image has no EXIF, ICC profile, comments or PNG text chunks.
+                # 新建的画布不含 EXIF、ICC 配置、注释或 PNG 文本块
                 clean = Image.new(mode, oriented.size)
                 clean.paste(oriented.convert(mode))
                 out = _BoundedBuffer(MAX_TOTAL_BYTES if max_output_bytes is None else max_output_bytes)
@@ -97,7 +97,7 @@ def normalize_image(blob: bytes, max_output_bytes: int | None = None) -> bytes:
 
 def image_data_url(blob: bytes) -> str:
     with Image.open(io.BytesIO(blob)) as image:
-        # Match browser display: transparent pixels sit on a white background.
+        # 与浏览器显示一致：透明像素垫白底
         if "A" in image.getbands() or "transparency" in image.info:
             rgba = image.convert("RGBA")
             image = Image.new("RGB", image.size, "white")
@@ -122,12 +122,12 @@ def configured(settings: dict, section: str = "vision") -> bool:
 
 
 def _model_chat(messages: list[dict], settings: dict, section: str) -> str:
-    # Reuse HTTP transport only. Never fall back to the text model for vision.
+    # 只复用 HTTP 传输层；视觉审查绝不回退到文本模型
     return llm.chat(messages, {"llm": dict(settings[section])}, timeout=MODEL_TIMEOUT, max_tokens=4096, retries=0)
 
 
 def safe_error(exc: Exception) -> str:
-    """Never expose provider bodies, URLs, secrets, or user data in failures."""
+    """失败信息绝不暴露服务商响应体、URL、密钥或用户数据。"""
     if isinstance(exc, httpx.TimeoutException):
         return "Model request timed out; review incomplete"
     if isinstance(exc, httpx.HTTPStatusError):
@@ -160,7 +160,7 @@ def _strict_json(raw: str) -> Any:
 
 
 def parse_issues(raw: str, image_id: str | None, product_id: str, source: str, make_id) -> list[dict]:
-    """Reject the entire output on any bad issue, not silently turn it into a pass."""
+    """任何一条 issue 不合法就整体拒绝，绝不静默当作通过。"""
     if not isinstance(raw, str) or len(raw) > 32_000:
         raise InvalidModelOutput("Invalid response length")
     try:
@@ -251,7 +251,7 @@ def model_review(blob: bytes | None, image_id: str | None, product: dict, text: 
 
 
 def run_ocr(blob: bytes, image_id: str) -> dict:
-    """Preserve empty-text success separately from unavailable/invalid OCR."""
+    """空文本的成功与不可用/非法的 OCR 分开保留，不混为一种结果。"""
     try:
         result = ocr.ocr_image(blob, image_id)
         if not isinstance(result, dict) or result.get("imageId") != image_id:
@@ -286,7 +286,7 @@ def run_ocr(blob: bytes, image_id: str) -> dict:
 
 
 def rule_review(product: dict, platform: str, make_id) -> list[dict]:
-    # Reuse the original metadata pipeline with no model or self-authorization downgrade.
+    # 复用原有元数据审查管线，不做模型降级，也不采信自述授权
     pseudo = {**product, "data": {**product["data"], "brand": "", "seller": "", "officialStore": False}, "ocr": []}
     findings = review.review_product(pseudo, platform, {"llm": {}}, make_id)
     for result in product.get("ocr", []):
@@ -326,7 +326,7 @@ def coverage(product: dict, rules_done: bool = False, finished: bool = False) ->
 
 
 def test_connection(settings: dict) -> dict:
-    """Send a generated image and verify unpredictable pixel facts, not /models."""
+    """发送程序生成的图片并核对不可预测的像素事实，而不是只查 /models。"""
     import secrets
 
     if not configured(settings):

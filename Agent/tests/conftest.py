@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-# Set before importing the app: importing db must never touch a deployed DB.
+# 必须在导入 app 之前设置：导入 db 时绝不能碰到已部署的库
 _TEST_DATA = tempfile.TemporaryDirectory(prefix="compliance-images-tests-")
 os.environ["AGENT_DATA_DIR"] = _TEST_DATA.name
 for name in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "VISION_API_KEY", "VISION_BASE_URL", "VISION_MODEL", "VISION_PROVIDER"):
@@ -31,7 +31,7 @@ def close_test_database():
 def isolated_state(monkeypatch):
     import shutil
 
-    # Fail any accidental network path. Tests explicitly replace these seams.
+    # 拦截任何意外网络路径：测试会显式替换这些接缝
     def no_network(*args, **kwargs):
         raise AssertionError("External APIs are forbidden in tests")
 

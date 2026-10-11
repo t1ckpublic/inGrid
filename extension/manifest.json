@@ -4,17 +4,17 @@
   "version": "1.0.0",
   "description": "在商品页点击左侧悬浮按钮，把当前页面源码送回 Compliance Scanner 做合规审查（绕过登录与反爬）。",
   "permissions": ["storage"],
-  "host_permissions": ["http://localhost:18272/*"],
+  "host_permissions": ["http://localhost:18271/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
-      "matches": ["http://localhost:18272/*"],
+      "matches": ["http://localhost:18271/*"],
       "js": ["marker.js"],
       "run_at": "document_start"
     },
     {
       "matches": ["http://*/*", "https://*/*"],
-      "exclude_matches": ["http://localhost:18272/", "http://localhost:18272/pages/*"],
+      "exclude_matches": ["http://localhost:18271/", "http://localhost:18271/pages/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
     }
