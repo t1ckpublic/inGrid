@@ -7,16 +7,18 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, File, Form, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from . import db, engine
 from .config import IMAGES_DIR
-from .pipeline import llm, ocr, rag, report, review
+from .pipeline import image_review, llm, ocr, rag, report, review
+from .uploads import ImageUploadLimitMiddleware
 
 app = FastAPI(title="Compliance Scanner Agent", version="2.0.0")
+app.add_middleware(ImageUploadLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -82,6 +84,7 @@ def _summary(rec: dict) -> dict:
         "pendingCount": task.get("pendingProducts", 0),
         "failedCount": task.get("failedProducts", 0),
         "findingCount": task.get("findingsCount", 0),
+        "coverage": task.get("coverage"),
     }
 
 
@@ -145,6 +148,64 @@ def create_search_scan(body: SearchScanIn) -> dict:
 
 
 _MAX_PAGE_HTML = 8 * 1024 * 1024  # 扩展直供 HTML 上限 8MB
+_MAX_IMAGE_REQUEST = 34 * 1024 * 1024
+
+
+def _validate_image_uploads(files: list[UploadFile]) -> list[bytes]:
+    from .pipeline import image_review
+    blobs: list[bytes] = []
+    total = 0
+    try:
+        if not 1 <= len(files) <= image_review.MAX_FILES:
+            raise HTTPException(status_code=422, detail="files must contain 1 to 8 images")
+        for upload in files:
+            if not upload.filename or len(upload.filename) > 255:
+                raise HTTPException(status_code=422, detail="invalid upload filename")
+            # 客户端文件名绝不用作存储路径或扩展名
+            blob = upload.file.read(image_review.MAX_FILE_BYTES + 1)
+            if len(blob) > image_review.MAX_FILE_BYTES:
+                raise HTTPException(status_code=413, detail="each image exceeds 8 MiB")
+            total += len(blob)
+            if total > image_review.MAX_TOTAL_BYTES:
+                raise HTTPException(status_code=413, detail="total images exceed 32 MiB")
+            normalized = image_review.normalize_image(blob, max_output_bytes=image_review.MAX_TOTAL_BYTES - sum(len(b) for b in blobs))
+            if sum(len(b) for b in blobs) + len(normalized) > image_review.MAX_TOTAL_BYTES:
+                raise HTTPException(status_code=413, detail="normalized images exceed 32 MiB")
+            blobs.append(normalized)
+        return blobs
+    except HTTPException:
+        raise
+    except image_review.NormalizedImageTooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except image_review.ImageValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        for upload in files:
+            try:
+                upload.file.close()
+            except Exception:
+                pass
+
+
+@app.post("/api/scans/images", status_code=201)
+async def create_image_scan(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    productName: str = Form(""),
+    brand: str = Form(""),
+    description: str = Form(""),
+    platform: str = Form("Amazon"),
+) -> dict:
+    from starlette.concurrency import run_in_threadpool
+
+    for value, limit, field in ((productName, 200, "productName"), (brand, 200, "brand"), (description, 10_000, "description"), (platform, 80, "platform")):
+        if len(value) > limit:
+            raise HTTPException(status_code=422, detail=f"{field} is too long")
+    blobs = await run_in_threadpool(_validate_image_uploads, files)
+    try:
+        return await run_in_threadpool(engine.create_images, blobs, productName.strip(), brand.strip(), description.strip(), platform.strip() or "Amazon")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Unable to create image scan") from exc
 
 
 @app.post("/api/scans/page", status_code=201)
@@ -178,7 +239,7 @@ def scan_status(task_id: str) -> dict:
         "progress": task.get("progress", 0), "currentStage": task.get("currentStage"),
         "target": task.get("target"), "platform": task.get("platform"),
         "keyword": task.get("keyword"), "stages": task.get("stages"),
-        "discovery": task.get("discovery"),
+        "discovery": task.get("discovery"), "coverage": task.get("coverage"), "error": task.get("error"),
         "counts": {
             "completed": task.get("completedProducts", 0),
             "scanning": sum(1 for p in products if p.get("status") == "scanning"),
@@ -220,6 +281,9 @@ def _delete_task(task_id: str, not_found: str) -> dict:
     rec = db.get_record(task_id)
     if not rec:
         raise HTTPException(status_code=404, detail=not_found)
+    if rec["task"].get("type") == "images":
+        engine.delete_images(task_id)
+        return {"ok": True}
     # 先停掉可能存活的后台线程并等其退出，否则线程会继续 save_product 复活已删数据
     engine.halt(task_id)
     # 一并清理落盘的商品图，避免数据卷随删除任务数无限膨胀
@@ -324,6 +388,11 @@ def test_connection(body: TestIn) -> dict:
         }
     if body.kind == "agent":
         return {"ok": True, "latencyMs": 0, "message": "Agent service online (self-check)"}
+    if body.kind == "vision":
+        return image_review.test_connection({"vision": {
+            "provider": body.provider or "OpenAI-compatible", "apiKey": body.apiKey or "",
+            "baseUrl": body.baseUrl or "", "model": body.model or "",
+        }})
     settings = {
         "llm": {
             "provider": body.provider or "OpenAI",

@@ -23,6 +23,14 @@
     createSearchScan: function (platform, keyword) {
       return api.post('/api/scans/search', { platform: platform, keyword: keyword });
     },
+    createImageScan: function (files, fields) {
+      var body = new FormData();
+      files.forEach(function (file) { body.append('files', file, file.name); });
+      ['productName', 'brand', 'description', 'platform'].forEach(function (key) {
+        body.append(key, (fields && fields[key]) || '');
+      });
+      return api.post('/api/scans/images', body);
+    },
     getTasks: function () {
       return api.get('/api/scans');
     },

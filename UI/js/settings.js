@@ -20,13 +20,10 @@
   var saveTimer = null;
 
   function populateProviders() {
-    svc.getSettings().then(function (s) {
-      var llm = svc.PROVIDERS.llm;
-      var ocr = svc.PROVIDERS.ocr;
-      el('llm-provider').innerHTML = llm.map(function (p) { return '<option>' + ui.esc(p) + '</option>'; }).join('');
-      el('ocr-provider').innerHTML = ocr.map(function (p) { return '<option>' + ui.esc(p) + '</option>'; }).join('');
-      el('llm-provider').value = s.llm.provider;
-      el('ocr-provider').value = s.ocr.provider;
+    ['llm', 'vision', 'ocr'].forEach(function (kind) {
+      el(kind + '-provider').innerHTML = svc.PROVIDERS[kind].map(function (p) {
+        return '<option>' + ui.esc(p) + '</option>';
+      }).join('');
     });
   }
 
@@ -36,6 +33,10 @@
       el('llm-key').value = s.llm.apiKey || '';
       el('llm-base').value = s.llm.baseUrl || '';
       el('llm-model').value = s.llm.model || '';
+      el('vision-provider').value = s.vision.provider;
+      el('vision-key').value = s.vision.apiKey || '';
+      el('vision-base').value = s.vision.baseUrl || '';
+      el('vision-model').value = s.vision.model || '';
       el('ocr-provider').value = s.ocr.provider;
       el('ocr-key').value = s.ocr.apiKey || '';
       el('ocr-base').value = s.ocr.baseUrl || '';
@@ -70,6 +71,10 @@
         provider: val('llm-provider'), apiKey: val('llm-key'),
         baseUrl: val('llm-base'), model: val('llm-model')
       },
+      vision: {
+        provider: val('vision-provider'), apiKey: val('vision-key'),
+        baseUrl: val('vision-base'), model: val('vision-model')
+      },
       ocr: {
         provider: val('ocr-provider'), apiKey: val('ocr-key'),
         baseUrl: val('ocr-base'), model: val('ocr-model')
@@ -97,6 +102,9 @@
       var mm = String(ts.getMinutes()).padStart(2, '0');
       note(t('Auto-saved') + ' ' + hh + ':' + mm + ' \u00b7 ' + t('Changes are saved automatically.'));
       if (!silent) ui.toast(t('Settings saved'));
+    }).catch(function (err) {
+      note('保存失败：' + err.message);
+      ui.toast('保存失败，请重试。');
     });
   }
 
@@ -124,22 +132,31 @@
   function testConnection(kind) {
     var config;
     var btn = el('test-' + kind);
+    if (btn.disabled || !ready) return;
+    if (kind === 'vision' && !window.confirm('\u5c06\u5411\u5f53\u524d\u89c6\u89c9 API \u53d1\u9001\u7a0b\u5e8f\u751f\u6210\u7684\u6d4b\u8bd5\u56fe\u7247\uff0c\u53ef\u80fd\u4ea7\u751f\u6a21\u578b\u8d39\u7528\u3002\u662f\u5426\u7ee7\u7eed\uff1f')) return;
     if (kind === 'agent') config = { endpoint: val('agent-endpoint'), apiKey: val('agent-key') };
     else config = {
-      provider: val(kind + '-provider'),
-      baseUrl: val(kind + '-base'),
-      endpoint: val(kind + '-base'),
-      apiKey: val(kind + '-key'),
-      model: val(kind + '-model')
+      provider: val(kind + '-provider'), baseUrl: val(kind + '-base'),
+      endpoint: val(kind + '-base'), apiKey: val(kind + '-key'), model: val(kind + '-model')
     };
     var orig = btn.innerHTML;
+    var result = kind === 'vision' ? el('vision-test-result') : null;
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> ' + t('Testing\u2026');
+    if (result) result.textContent = '\u6b63\u5728\u9a8c\u8bc1\u56fe\u7247\u7406\u89e3\u80fd\u529b\u2026';
     svc.testConnection(kind, config).then(function (res) {
+      if (!res) throw new Error('\u6d4b\u8bd5\u63a5\u53e3\u672a\u8fd4\u56de\u7ed3\u679c\u3002');
+      if (kind === 'agent') renderAgentStatus(res.ok ? 'connected' : 'failed');
+      var message = (res.ok ? '\u6210\u529f\uff1a' : '\u5931\u8d25\uff1a') + res.message + (res.latencyMs != null ? ' (' + res.latencyMs + 'ms)' : '');
+      if (result) result.textContent = message;
+      ui.toast((kind === 'agent' ? 'Agent' : kind.toUpperCase()) + ': ' + message);
+    }).catch(function (err) {
+      if (kind === 'agent') renderAgentStatus('failed');
+      if (result) result.textContent = '\u6d4b\u8bd5\u5931\u8d25\uff1a' + err.message;
+      ui.toast('\u6d4b\u8bd5\u5931\u8d25\uff1a' + err.message);
+    }).finally(function () {
       btn.disabled = false;
       btn.innerHTML = orig;
-      if (kind === 'agent') renderAgentStatus(res.ok ? 'connected' : 'failed');
-      ui.toast((kind === 'agent' ? 'Agent' : kind.toUpperCase()) + ': ' + res.message + ' (' + res.latencyMs + 'ms)');
       ui.refreshIcons();
     });
   }
@@ -149,9 +166,10 @@
     populateProviders();
     load().then(function () {
       ready = true;
-    });
+    }).catch(function (err) { note('设置加载失败：' + err.message); });
 
-    el('save').addEventListener('click', function () { persist(false); });
+    el('save').addEventListener('click', function () { if (ready) persist(false); });
+    el('test-vision').addEventListener('click', function () { testConnection('vision'); });
     el('test-llm').addEventListener('click', function () { testConnection('llm'); });
     el('test-ocr').addEventListener('click', function () { testConnection('ocr'); });
     el('test-agent').addEventListener('click', function () { testConnection('agent'); });

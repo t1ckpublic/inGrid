@@ -110,6 +110,41 @@ def clear_findings(task_id: str) -> None:
         _conn.commit()
 
 
+def save_image_progress(task: dict, product: dict, findings: list[dict], stop=None) -> bool:
+    """Atomic image checkpoint; deleted/stopped tasks can never be recreated.
+
+    The existence/status check shares the deletion transaction lock. Unlike legacy
+    upserts, every image worker write is gated here, including final/error writes.
+    """
+    with _lock:
+        row = _conn.execute("SELECT data FROM tasks WHERE id = ?", (task["id"],)).fetchone()
+        if not row or _load(row["data"]).get("status") != "running" or (stop is not None and stop.is_set()):
+            return False
+        save_record(task, [product], findings)
+        return True
+
+
+def stop_image_task(task_id: str, event=None) -> dict | None:
+    with _lock:
+        if event is not None:
+            event.set()
+        rec = get_record(task_id)
+        if not rec:
+            return None
+        task = rec["task"]
+        if task["status"] == "running":
+            task.update(status="stopped", finishedAt=now_ms(), currentStage=None)
+            task.setdefault("coverage", {})["complete"] = False
+            for stage in task.get("stages") or []:
+                if stage["status"] == "running":
+                    stage["status"] = "pending"
+            for product in rec["productList"]:
+                if product["status"] == "scanning":
+                    product["status"] = "pending"
+            save_record(task, rec["productList"], rec["findingList"])
+        return task
+
+
 def get_record(task_id: str) -> dict | None:
     with _lock:
         row = _conn.execute("SELECT data FROM tasks WHERE id = ?", (task_id,)).fetchone()
@@ -176,6 +211,7 @@ def find_finding(finding_id: str) -> dict | None:
 
 DEFAULT_SETTINGS = {
     "llm": {"provider": "OpenAI", "apiKey": "", "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o-mini"},
+    "vision": {"provider": "OpenAI-compatible", "apiKey": "", "baseUrl": "", "model": ""},
     "ocr": {"provider": "Built-in RapidOCR", "apiKey": "", "baseUrl": "", "model": "ch_PP-OCRv4"},
     "agent": {"endpoint": "http://agent:8000", "apiKey": "", "status": "unknown"},
     "scanner": {"timeout": 30000, "retryCount": 3, "concurrentTasks": 4, "requestDelay": 500},
@@ -183,11 +219,18 @@ DEFAULT_SETTINGS = {
 
 
 def get_settings() -> dict:
-    from .config import ENV_LLM
+    from .config import ENV_LLM, ENV_VISION
 
     with _lock:
         row = _conn.execute("SELECT data FROM settings WHERE id = 1").fetchone()
     settings = _load(row["data"]) if row else json.loads(json.dumps(DEFAULT_SETTINGS))
+    # 旧记录没有 vision 段：绝不借用文本模型的凭据
+    vision = settings.setdefault("vision", {})
+    for key, val in DEFAULT_SETTINGS["vision"].items():
+        vision.setdefault(key, val)
+    for key, val in ENV_VISION.items():
+        if val and not vision.get(key):
+            vision[key] = val
     # 环境变量优先补充 LLM 凭据（不覆盖用户在 UI 中显式保存的值）
     for key, val in ENV_LLM.items():
         if val and not settings.get("llm", {}).get(key):

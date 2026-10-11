@@ -175,6 +175,33 @@ def render_image_audit(image: dict[str, Any], base_dir: Path) -> str:
     </section>"""
 
 
+def render_uploaded_image_evidence(items: list[dict[str, Any]], base_dir: Path) -> str:
+    if not items:
+        return ""
+    cards = []
+    for item in items:
+        image_id = esc(item.get("imageId", "Image"))
+        path = item.get("path")
+        image = ""
+        if path:
+            uri = read_image_data_uri(path, base_dir)
+            image = f'<img src="{uri}" alt="{image_id}" style="max-width:100%;height:auto;border:1px solid #d8dee9;border-radius:8px">'
+        ocr = item.get("ocr") or {}
+        vision = item.get("vision") or {}
+        findings = as_list(item.get("findings"))
+        finding_html = "".join(
+            f'<li><strong>{esc(f.get("severity"))} · {esc(f.get("title"))}</strong>: {esc(f.get("description"))} '
+            f'<br>证据：{esc(f.get("evidence"))}；来源：{esc(f.get("source"))}；需人工复核。 '
+            f'整改：{esc(f.get("recommendation"))}</li>' for f in findings
+        ) or "<li>未发现已报告风险；本结果不代表已核实授权或法律合规。</li>"
+        cards.append(f'''<article class="section"><h3>{image_id}</h3>{image}
+          <p><strong>OCR：</strong>{esc(ocr.get("status"))} — {esc(ocr.get("message"))}</p>
+          <p><strong>识别文字：</strong>{esc(ocr.get("text") or "（无）")}</p>
+          <p><strong>视觉审查：</strong>{esc(vision.get("status"))} — {esc(vision.get("message"))}</p>
+          <ul>{finding_html}</ul></article>''')
+    return '<section><h2>逐图证据（原图、OCR、视觉状态与发现）</h2>' + "".join(cards) + "</section>"
+
+
 def render_issues(issues: list[dict[str, Any]]) -> str:
     rows = []
     for issue in issues:
@@ -275,6 +302,12 @@ def render_coverage(coverage: dict[str, Any]) -> str:
     not_checked = as_list(coverage.get("not_checked"))
     checked_html = "".join(f"<li>{esc(x)}</li>" for x in checked) or "<li>未注明</li>"
     not_checked_html = "".join(f"<li>{esc(x)}</li>" for x in not_checked) or "<li>未注明</li>"
+    warnings_html = "".join(f"<li>{esc(x)}</li>" for x in as_list(coverage.get("warnings")))
+    status_html = ""
+    if "complete" in coverage:
+        status_html = '<p><strong>实际流程覆盖：' + ("已完成配置的检查（不含下列法律核验）" if coverage["complete"] else "不完整，不能判定通过") + '</strong></p>'
+    if warnings_html:
+        status_html += f'<h3>检查警告</h3><ul>{warnings_html}</ul>'
     cost = coverage.get("cost")
     cost_html = f'<p class="coverage-cost">本次数据源调用花费：{esc(cost)}</p>' if cost else ""
     caveat = coverage.get(
@@ -285,6 +318,7 @@ def render_coverage(coverage: dict[str, Any]) -> str:
     <section class="section">
       <h2>检测覆盖声明</h2>
       <p><strong>本次路径：</strong>{path}</p>
+      {status_html}
       <div class="coverage-grid">
         <div class="coverage-col">
           <h3>已核验</h3>
@@ -320,6 +354,8 @@ def render_html(data: dict[str, Any], base_dir: Path) -> str:
     meta = data.get("meta", {})
     overall = data.get("overall", {})
     level = str(overall.get("level", "INFO")).upper()
+    if level == "PASS" and data.get("coverage", {}).get("complete") is False:
+        level = "INCOMPLETE"
     summary = overall.get("summary", "")
     critical_points = as_list(data.get("critical_points"))
 
@@ -466,6 +502,7 @@ def render_html(data: dict[str, Any], base_dir: Path) -> str:
     </section>
 
     {render_image_audit(data.get("image", {}), base_dir)}
+    {render_uploaded_image_evidence(as_list(data.get("image_evidence")), base_dir)}
 
     <section class="section">
       <h2>风险明细</h2>

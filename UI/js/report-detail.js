@@ -29,6 +29,8 @@
       '<div class="kv">' +
       '  <div class="kv-item"><span class="kv-key">' + t('Regulation') + '</span><span class="kv-val">' + ui.esc(f.regulation) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Source') + '</span><span class="kv-val mono">' + ui.esc(f.source) + '</span></div>' +
+      (f.imageId ? '  <div class="kv-item"><span class="kv-key">来源图片</span><span class="kv-val mono">' + ui.esc(f.imageId) + '</span></div>' : '') +
+      (f.source === 'vision' ? '  <div class="kv-item"><span class="kv-key">证据核实</span><span class="kv-val">画面风险提示，需人工复核</span></div>' : '') +
       '  <div class="kv-item full"><span class="kv-key">' + t('Recommendation') + '</span><span class="kv-val">' + ui.esc(f.recommendation) + '</span></div>' +
       '</div>' +
       '</div>';
@@ -285,6 +287,83 @@
     return html;
   }
 
+  /* ---------- 上传图片报告（覆盖声明取自落库快照，不从设置推断） ---------- */
+  function coverageList(items, fallback) {
+    if (!Array.isArray(items) || !items.length) return '<p class="hint">' + ui.esc(fallback) + '</p>';
+    return '<ul class="coverage-list">' + items.map(function (item) {
+      return '<li>' + ui.esc(typeof item === 'string' ? item : JSON.stringify(item)) + '</li>';
+    }).join('') + '</ul>';
+  }
+
+  function imageReviewComplete(detail) {
+    if (detail.task.status !== 'completed' || !detail.task.coverage || detail.task.coverage.complete !== true) return false;
+    if (!(detail.products || []).length) return false;
+    return detail.products.every(function (p) {
+      var files = imageFiles(p);
+      return files.length > 0 && files.every(function (_, i) {
+        var id = 'IMG-' + (i + 1);
+        return (p.vision || []).some(function (v) { return v.imageId === id && v.status === 'completed'; }) &&
+          (p.ocr || []).some(function (o) { return o.imageId === id && o.status === 'completed'; });
+      });
+    });
+  }
+
+  function renderImageEvidence(p) {
+    return '<div class="image-previews">' + imageFiles(p).map(function (file, i) {
+      var id = 'IMG-' + (i + 1);
+      var url = imageUrl(p, file);
+      var vision = (p.vision || []).filter(function (v) { return v.imageId === id; })[0];
+      var ocr = (p.ocr || []).filter(function (o) { return o.imageId === id; })[0];
+      var statusLabels = { completed: '已完成', failed: '失败', not_configured: '未配置', pending: '等待中', running: '审查中', skipped: '未执行' };
+      function statusText(item) { return item ? (statusLabels[item.status] || item.status || '状态未知') : '未执行 / 未记录'; }
+      return '<figure class="image-evidence"><a class="thumb" href="' + ui.esc(url) + '" target="_blank" rel="noopener"><img src="' + ui.esc(url) + '" alt="' + id + ' 商品原图" loading="lazy" style="width:100%;height:100%;object-fit:contain"></a>' +
+        '<figcaption><b>' + id + '</b> · <a class="link" href="' + ui.esc(url) + '" target="_blank" rel="noopener">查看原图</a></figcaption>' +
+        '<span class="badge ' + (vision && vision.status === 'completed' ? 'badge-info' : 'badge-warning') + '">画面审查：' + ui.esc(statusText(vision)) + '</span>' +
+        (vision && vision.message ? '<p class="hint">' + ui.esc(vision.message) + '</p>' : '') +
+        '<span class="hint">OCR：' + ui.esc(statusText(ocr)) + '</span>' +
+        (ocr && ocr.message ? '<p class="hint">' + ui.esc(ocr.message) + '</p>' : '') +
+        '<div class="code">' + ui.esc(ocr && ocr.text ? ocr.text : ocr && ocr.status === 'completed' ? '未识别到可读文字；不代表画面没有风险。' : '尚无可用 OCR 结果。') + '</div></figure>';
+    }).join('') + '</div>';
+  }
+
+  function renderImageFindings(findings, complete) {
+    if (findings.length) return renderFindings(findings);
+    return '<div class="empty"><i class="ic ic-lg" data-lucide="info"></i><span>' +
+      (complete ? '已执行的检查中未记录风险；不等同于法律合规鉴定或授权已核实。' : '当前没有风险发现记录，但审查未完整完成，不能据此判定通过。') + '</span></div>';
+  }
+
+  function renderImageReport(detail) {
+    var task = detail.task;
+    var coverage = task.coverage || {};
+    var complete = imageReviewComplete(detail);
+    var findings = detail.findings || [];
+    var html = '<section class="card image-coverage"><div class="card-head"><div class="stack"><span class="meta">商品图片审查</span>' +
+      '<h2 class="section-title" style="margin:0">' + ui.esc(task.productName || task.target || '上传商品图片') + '</h2></div>' +
+      '<div class="summary-strip">' + ui.statusBadge(task.status) + '<span class="badge ' + (complete ? 'badge-info' : 'badge-warning') + '">' +
+      (complete ? '配置的审查流程已完成' : '审查不完整 · 不可判定通过') + '</span></div></div><hr class="hr">' +
+      '<div class="kv"><div class="kv-item"><span class="kv-key">实际审查路径</span><span class="kv-val">' + ui.esc(coverage.path || '未记录') + '</span></div>' +
+      '<div class="kv-item"><span class="kv-key">平台</span><span class="kv-val">' + ui.esc(task.platform || '未指定') + '</span></div>' +
+      '<div class="kv-item"><span class="kv-key">已执行检查</span>' + coverageList(coverage.checked, '尚未记录已执行检查') + '</div>' +
+      '<div class="kv-item"><span class="kv-key">未覆盖检查</span>' + coverageList(coverage.not_checked, '以实际覆盖记录为准') + '</div></div>' +
+      (task.error ? '<p class="image-error">' + ui.esc(task.error) + '</p>' : '') +
+      '<h3 class="section-h mt-3">警告与失败说明</h3>' + coverageList(coverage.warnings, '没有额外警告记录；仍须阅读未覆盖范围。') +
+      '<p class="hint">AI 风险提示不等同法律鉴定。本工具未接入专利/商标数据库进行图像比对，未核实授权或认证；图片上的授权自述不属于核实证据。</p></section>';
+    (detail.products || []).forEach(function (p) {
+      var d = p.data || {};
+      html += '<section class="card"><div class="stack"><h2 class="section-title" style="margin:0">' + ui.esc(d.name || p.name || '商品图片') + '</h2>' +
+        '<p class="hint">品牌：' + ui.esc(d.brand || '未填写') + ' · 同批图片作为同一个商品</p>' +
+        (d.description ? '<div class="code">' + ui.esc(d.description) + '</div>' : '') + '</div><hr class="hr">' +
+        sectionTitle('images', '原图、逐图画面审查与 OCR') + '<div class="mt-3">' +
+        (imageFiles(p).length ? renderImageEvidence(p) : '<p class="hint">尚无图片记录。</p>') + '</div></section>';
+    });
+    var vision = findings.filter(function (f) { return f.source === 'vision'; });
+    var text = findings.filter(function (f) { return f.source !== 'vision'; });
+    html += '<section class="stack">' + sectionTitle('scan-eye', '画面风险与整改建议') + renderImageFindings(vision, complete) + '</section>' +
+      '<section class="stack">' + sectionTitle('scan-line', '图片文字 / 商品描述风险与整改建议') + renderImageFindings(text, complete) + '</section>';
+    (detail.products || []).forEach(function (p) { if (p.rewrite) html += renderRewrite(p.rewrite); });
+    return html;
+  }
+
   /* ---------- product detail view ---------- */
   async function showProduct(productId) {
     var detail = await reports.getReportDetail(taskId);
@@ -322,7 +401,13 @@
       return;
     }
 
-    var detail = await reports.getReportDetail(taskId);
+    el('report-view').innerHTML = '<div class="empty" role="status"><span class="spinner"></span><span>正在加载报告…</span></div>';
+    var detail;
+    try { detail = await reports.getReportDetail(taskId); }
+    catch (err) {
+      el('report-view').innerHTML = '<div class="empty" role="alert"><span>报告加载失败：' + ui.esc(err.message) + '</span><a class="btn btn-secondary" href="">重新加载</a></div>';
+      return;
+    }
     if (!detail) {
       el('report-view').innerHTML = '<div class="empty"><i class="ic ic-lg" data-lucide="file-x"></i><span>Report not found</span></div>';
       return;
@@ -334,7 +419,9 @@
       htmlBtn.classList.remove('hidden');
     }
 
-    el('report-view').innerHTML = (detail.task.type === 'exact') ? renderExact(detail) : renderSearch(detail);
+    el('report-view').innerHTML = detail.task.type === 'images'
+      ? renderImageReport(detail)
+      : (detail.task.type === 'exact' ? renderExact(detail) : renderSearch(detail));
     ui.refreshIcons();
     fitThumbs(el('report-view'));
 

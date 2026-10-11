@@ -9,6 +9,7 @@
 
   var PROVIDERS = {
     llm: ['OpenAI', 'Anthropic', 'Azure OpenAI', 'Google Gemini', 'Custom'],
+    vision: ['OpenAI-compatible', 'Custom'],
     ocr: ['Built-in RapidOCR', 'Google Cloud Vision', 'Azure Computer Vision', 'Amazon Textract', 'Custom']
   };
 
@@ -17,7 +18,9 @@
     PROVIDERS: PROVIDERS,
     getSettings: function () {
       return api.get('/api/settings').then(function (s) {
-        return s || window.CP.store.defaultSettings();
+        s = s || window.CP.store.defaultSettings();
+        s.vision = Object.assign({}, window.CP.store.defaultSettings().vision, s.vision || {});
+        return s;
       });
     },
     saveSettings: function (settings) {

@@ -129,6 +129,44 @@
           </form>
           <div id="review-result" class="stack mt-3 hidden"></div>
         </div>
+
+        <section class="card" id="image-review" aria-labelledby="image-review-title">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta">Image Review</span>
+              <h2 class="section-title" id="image-review-title" style="margin:0">商品图片审查 · 文字与画面风险</h2>
+              <span class="subtitle">同一批图片作为一个商品，提取图片文字并使用独立视觉模型审查画面；未配置或检查失败会明确标记未完整审查。</span>
+            </div>
+            <a class="btn btn-sm btn-secondary" href="settings.html#vision-settings">配置视觉模型</a>
+          </div>
+          <hr class="hr">
+          <form id="form-images" class="stack">
+            <fieldset id="image-fields" class="image-fields stack">
+              <div class="field">
+                <label class="label" for="image-files">商品图片 <span class="req">*</span></label>
+                <div id="image-dropzone" class="image-dropzone">
+                  <i class="ic ic-lg" data-lucide="images" aria-hidden="true"></i>
+                  <span>拖放图片到这里，或使用下方文件选择器</span>
+                  <input id="image-files" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-describedby="image-limits image-error">
+                  <span id="image-limits" class="hint">1–8 张 JPEG / PNG / WebP；每张 ≤ 8 MiB，合计 ≤ 32 MiB，每张 ≤ 20MP。不接受动画或 SVG；真实格式由服务器复核。</span>
+                </div>
+                <p id="image-error" class="image-error hidden" role="alert"></p>
+                <div id="image-previews" class="image-previews" aria-live="polite"></div>
+                <span id="image-count" class="hint">尚未选择图片</span>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label class="label" for="image-product-name">商品名称（可选）</label><input class="input" id="image-product-name" maxlength="300" autocomplete="off"></div>
+                <div class="field"><label class="label" for="image-brand">品牌（可选）</label><input class="input" id="image-brand" maxlength="200" autocomplete="off"></div>
+                <div class="field full"><label class="label" for="image-description">补充描述（可选）</label><textarea class="textarea" id="image-description" maxlength="10000" placeholder="补充商品用途、材质、目标市场或需要重点关注的内容"></textarea></div>
+                <div class="field"><label class="label" for="image-platform">平台（可选）</label><select class="select" id="image-platform"></select></div>
+              </div>
+              <label class="image-consent" for="image-consent"><input type="checkbox" id="image-consent" required><span>我同意将本批图片及商品信息发送到服务器，并将图片发送给设置中独立配置的视觉 API 进行审查，可能产生模型费用。请勿上传个人隐私、机密或无权分享的内容。</span></label>
+              <p class="hint">AI 仅提供风险提示，不是法律鉴定；不进行专利/商标数据库图像比对，不核实授权或认证。</p>
+              <div><button type="submit" class="btn btn-primary" id="btn-images" disabled><i class="ic" data-lucide="scan-eye"></i> 开始图片审查</button></div>
+            </fieldset>
+          </form>
+          <div id="image-result" class="stack mt-3 hidden" aria-live="polite" role="status"></div>
+        </section>
       </div>
     </main>
   </div>

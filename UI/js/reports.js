@@ -16,8 +16,9 @@
     return (i18n && i18n.t) ? i18n.t(k) : k;
   }
 
-  function typeLabel(type) { return type === 'exact' ? t('Exact') : t('Search'); }
+  function typeLabel(type) { return type === 'images' ? '商品图片' : type === 'exact' ? t('Exact') : t('Search'); }
   function typeBadge(type) {
+    if (type === 'images') return '<span class="tag"><i class="ic ic-sm" data-lucide="images"></i> 商品图片</span>';
     return type === 'exact'
       ? '<span class="tag"><i class="ic ic-sm" data-lucide="link-2"></i> ' + t('Exact') + '</span>'
       : '<span class="tag"><i class="ic ic-sm" data-lucide="search"></i> ' + t('Search') + '</span>';
@@ -28,7 +29,7 @@
       if (state.status !== 'all' && r.status !== state.status) return false;
       if (state.type !== 'all' && r.type !== state.type) return false;
       if (state.q) {
-        var hay = (r.target || '') + ' ' + (r.keyword || '') + ' ' + (r.platform || '') + ' ' + (r.id || '');
+        var hay = (r.productName || '') + ' ' + (r.target || '') + ' ' + (r.keyword || '') + ' ' + (r.platform || '') + ' ' + (r.id || '');
         if (hay.toLowerCase().indexOf(state.q.toLowerCase()) === -1) return false;
       }
       return true;
@@ -36,6 +37,7 @@
   }
 
   function targetCell(r) {
+    if (r.type === 'images') return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.productName || r.target || '上传商品图片') + '</span><span class="cell-sub">' + ui.esc(r.id) + '</span></div>';
     if (r.type === 'exact') {
       /* 优先商品名；抽取失败（无名称）时退回显示链接；长 URL 单行截断防止撑破表格 */
       var label = r.productName || r.target || '—';
@@ -53,7 +55,7 @@
     var rows = filtered();
     var body = '';
     if (!rows.length) {
-      body = '<div class="empty" style="grid-column:1/-1"><i class="ic ic-lg" data-lucide="file-text"></i><span>' + t('No reports match your filters') + '</span></div>';
+      body = '<tr><td colspan="9"><div class="empty"><i class="ic ic-lg" data-lucide="file-text"></i><span>' + t('No reports match your filters') + '</span></div></td></tr>';
     } else {
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
@@ -61,7 +63,7 @@
           '<td>' + typeBadge(r.type) + '</td>' +
           '<td>' + targetCell(r) + '</td>' +
           '<td>' + (r.platform ? ui.esc(r.platform) : '<span class="tiny">\u2014</span>') + '</td>' +
-          '<td>' + ui.statusBadge(r.status) + '</td>' +
+          '<td>' + ui.statusBadge(r.status) + (r.type === 'images' && (!r.coverage || r.coverage.complete !== true) ? '<br><span class="badge badge-warning mt-2">审查不完整</span>' : '') + '</td>' +
           '<td class="mono num">' + ui.fmtTime(r.createdAt) + '</td>' +
           '<td class="num">' + (r.productCount || 0) + '</td>' +
           '<td class="num">' + (r.completedCount || 0) + '</td>' +
@@ -79,14 +81,21 @@
   }
 
   async function load() {
-    state.all = await reports.getReports();
-    render();
+    try {
+      state.all = (await reports.getReports()) || [];
+      render();
+    } catch (err) {
+      el('table').innerHTML = '<div class="empty" role="alert"><span>报告加载失败：' + ui.esc(err.message) + '</span><button class="btn btn-secondary" id="reload-reports">重试</button></div>';
+      el('reload-reports').addEventListener('click', load);
+    }
   }
 
   async function del(id) {
-    await reports.deleteReport(id);
-    ui.toast(t('Report deleted'));
-    load();
+    try {
+      await reports.deleteReport(id);
+      ui.toast(t('Report deleted'));
+      await load();
+    } catch (err) { ui.toast('删除失败：' + err.message); }
   }
 
   function init() {

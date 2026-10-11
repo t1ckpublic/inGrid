@@ -121,6 +121,24 @@
           </div>
         </div>
 
+        <section class="card" id="vision-settings" aria-labelledby="vision-title">
+          <div class="card-head"><div class="stack">
+            <span class="meta">Vision Model · Independent Configuration</span>
+            <h2 class="section-title" id="vision-title" style="margin:0">独立视觉模型</h2>
+            <span class="subtitle">仅用于上传图片的画面审查，不复用或替换上方文本模型设置。接口需支持 OpenAI-compatible chat-completions 多模态图片输入。</span>
+          </div></div>
+          <hr class="hr">
+          <div class="form-grid">
+            <div class="field"><label class="label" for="vision-provider">Provider</label><select class="select" id="vision-provider"></select></div>
+            <div class="field"><label class="label" for="vision-model">Model</label><input class="input mono" id="vision-model" type="text" autocomplete="off" placeholder="填写支持图片输入的模型 ID"></div>
+            <div class="field"><label class="label" for="vision-base">Base URL</label><input class="input mono" id="vision-base" type="url" autocomplete="off" placeholder="填写兼容接口地址，通常以 /v1 结尾"></div>
+            <div class="field"><label class="label" for="vision-key">API Key</label><input class="input mono" id="vision-key" type="password" autocomplete="off"></div>
+            <div class="field full"><p class="hint" id="vision-test-note">能力测试会向当前填写的视觉 API 发送程序生成的测试图片，验证模型确实理解图片，而不是只检查连接；可能产生费用。不会使用您上传的商品图片。</p></div>
+            <div class="field"><button type="button" class="btn btn-secondary" id="test-vision" aria-describedby="vision-test-note"><i class="ic" data-lucide="scan-eye"></i> 测试图片理解能力（可能收费）</button></div>
+          </div>
+          <div id="vision-test-result" class="hint mt-3" role="status" aria-live="polite"></div>
+        </section>
+
         <div class="card">
           <div class="card-head">
             <div class="stack">

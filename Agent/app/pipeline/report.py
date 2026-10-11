@@ -112,10 +112,11 @@ def build_report_data(task: dict, products: list[dict], findings: list[dict], se
     ]
 
     image_audit = None
-    for p in products:
-        image_audit = _image_hotspots(p)
-        if image_audit:
-            break
+    if task.get("type") != "images":
+        for p in products:
+            image_audit = _image_hotspots(p)
+            if image_audit:
+                break
 
     # AI 审核修改意见：取第一个带改写的产品（HTML 报告复用模板 rewrite 段）
     rewrite_data = None
@@ -159,6 +160,37 @@ def build_report_data(task: dict, products: list[dict], findings: list[dict], se
     }
     if image_audit:
         data["image"] = image_audit
+    if task.get("type") == "images":
+        data["coverage"] = task.get("coverage") or {
+            "path": "本地图片审查（缺少覆盖快照）", "checked": [], "not_checked": ["未记录实际审查覆盖"],
+            "complete": False, "warnings": ["实际检测覆盖未知，不能作为通过报告"],
+        }
+        if task.get("status") != "completed" or not data["coverage"].get("complete"):
+            if level == "PASS":
+                data["overall"]["level"] = "INCOMPLETE"
+            data["overall"]["action"] = "审查不完整：先补齐缺失检查并人工复核，不得据此判定可上架。"
+        data["meta"]["content_type"] = "本地商品图片：OCR 文字 + 独立视觉风险提示"
+        data["issues"] = [
+            {"location": f"{product_names.get(f.get('productId'), '')} / {f.get('imageId', '商品描述')} / {f.get('source', '')}",
+             "severity": _SEV_UP.get(f.get("severity"), "INFO"),
+             "problem": f"{f['title']} — {f['description']}；证据：{f.get('evidence', '')}（需人工复核）",
+             "recommendation": f.get("recommendation", "")}
+            for f in findings
+        ]
+        data.pop("image", None)
+        data["image_evidence"] = []
+        for product in products:
+            ocr_by_id = {r["imageId"]: r for r in product.get("ocr", [])}
+            vision_by_id = {r["imageId"]: r for r in product.get("vision", [])}
+            for index, filename in enumerate(product.get("data", {}).get("imageFiles", [])):
+                image_id = f"IMG-{index + 1}"
+                path = IMAGES_DIR / product["id"] / filename
+                data["image_evidence"].append({
+                    "imageId": image_id, "path": str(path) if path.is_file() else "",
+                    "ocr": ocr_by_id.get(image_id, {"text": "", "status": "pending", "message": "未完成"}),
+                    "vision": vision_by_id.get(image_id, {"status": "pending", "message": "未完成"}),
+                    "findings": [f for f in findings if f.get("productId") == product["id"] and f.get("imageId") == image_id],
+                })
     if rewrite_data:
         data["rewrite"] = rewrite_data
     return data

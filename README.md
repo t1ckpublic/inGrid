@@ -54,10 +54,11 @@ docker compose up --build
 
 - **Exact Scan**：粘贴商品 URL → 8 阶段流水线（URL 校验 → 页面发现 → 商品识别 → 信息抽取 → 图片提取 → OCR → 合规分析 → 报告生成）。真实抓取页面、解析 JSON-LD/OG 结构化数据、下载图片、OCR 识别图中文字（中英）、规则+LLM 审查。
 - **Search Scan**：平台 + 关键词 → DuckDuckGo 站内搜索真实发现商品页 → 并发分析（并发数可在 Settings 调）。搜索不可达时自动降级到内置 demo 目录（任务中标注 `demoFallback`），流水线其余环节照常真实执行。
+- **商品图片审查**：新建页文本直审下方上传同一商品的 1–8 张图片（JPEG/PNG/WebP，单张 ≤ 8 MiB、合计 ≤ 32 MiB）→ 5 阶段流水线（图片加载 → OCR → 文字合规分析 → 视觉画面分析 → 报告生成）。视觉模型独立配置（设置页或 `VISION_*` 环境变量），与文本 LLM 互不借用；未配置时本地 OCR + 规则照常产出，但报告如实标记「审查不完整」，不得判定通过。
 - **文本直审（Quick Review）**：粘贴任意语种文案，立即返回敏感词/合规扫描结果与整体评级。
 - **报告**：任务级报告含严重度统计、逐条 findings（定位原文 + 法规依据 + 整改建议）；一键下载 **HTML 可视化报告**（原图热点框高亮违规文字区域 + 检测覆盖声明）。
 - **停止/恢复**：运行中的扫描可 Stop，随时 Resume；服务重启后遗留任务自动标记为 stopped。
-- **设置**：LLM（OpenAI 兼容）/ OCR / 扫描参数在线配置，Test Connection 为真实探测。
+- **设置**：LLM（OpenAI 兼容）/ 视觉模型 / OCR / 扫描参数在线配置，Test Connection 为真实探测。
 
 ## 风险覆盖（四维度）
 
@@ -73,6 +74,8 @@ docker compose up --build
 ## API 摘要
 
 ```
+POST /api/scans/images       multipart(files, productName, brand, description, platform)
+                                                      上传商品图片并创建后台任务
 POST /api/scans/exact        { target }                 创建精确扫描
 POST /api/scans/search       { platform, keyword }      创建搜索扫描
 GET  /api/scans/{id}/status                           轮询进度

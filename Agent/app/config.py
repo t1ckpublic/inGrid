@@ -24,6 +24,13 @@ ENV_LLM = {
     "model": os.environ.get("LLM_MODEL", ""),
 }
 
+ENV_VISION = {
+    "provider": os.environ.get("VISION_PROVIDER", ""),
+    "apiKey": os.environ.get("VISION_API_KEY", ""),
+    "baseUrl": os.environ.get("VISION_BASE_URL", ""),
+    "model": os.environ.get("VISION_MODEL", ""),
+}
+
 HTTP_TIMEOUT = float(os.environ.get("HTTP_TIMEOUT", "30"))
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

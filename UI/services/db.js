@@ -17,6 +17,7 @@
   function defaultSettings() {
     return {
       llm: { provider: 'OpenAI', apiKey: '', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+      vision: { provider: 'OpenAI-compatible', apiKey: '', baseUrl: '', model: '' },
       ocr: { provider: 'Built-in RapidOCR', apiKey: '', baseUrl: '', model: 'ch_PP-OCRv4' },
       agent: { endpoint: window.location.origin + '/api', apiKey: '', status: 'unknown' },
       scanner: { timeout: 30000, retryCount: 3, concurrentTasks: 4, requestDelay: 500 }
@@ -33,14 +34,23 @@
   function request(method, path, body) {
     var opts = { method: method, headers: { 'Accept': 'application/json' } };
     if (body !== undefined) {
-      opts.headers['Content-Type'] = 'application/json';
-      opts.body = JSON.stringify(body);
+      if (typeof FormData !== 'undefined' && body instanceof FormData) {
+        opts.body = body; // boundary 由浏览器自动生成
+      } else {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.body = JSON.stringify(body);
+      }
     }
     return fetch(path, opts).then(function (res) {
-      if (res.status === 404) return null;
+      if (res.status === 404 && method === 'GET') return null;
       if (!res.ok) {
         return res.json().catch(function () { return {}; }).then(function (data) {
-          throw new Error(data.detail || ('HTTP ' + res.status));
+          var detail = data.detail;
+          var message = typeof detail === 'string' ? detail : Array.isArray(detail)
+            ? detail.map(function (item) { return item.msg || '请求参数无效'; }).join('; ') : 'HTTP ' + res.status;
+          var error = new Error(message);
+          error.status = res.status;
+          throw error;
         });
       }
       return res.json();

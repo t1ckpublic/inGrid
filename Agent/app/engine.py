@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from . import db
-from .pipeline import demo, discover, fetch, ocr, review, rewrite
+from .pipeline import demo, discover, fetch, image_review, ocr, review, rewrite
 
 EXACT_STAGES = [
     "URL validation", "Page discovery", "Product identification", "Product information extraction",
@@ -18,6 +18,7 @@ PRODUCT_STAGES = [
 ]
 
 _lock = threading.Lock()
+_image_lifecycle_lock = threading.RLock()
 _threads: dict[str, threading.Thread] = {}
 _stops: dict[str, threading.Event] = {}
 _pending_html: dict[str, str] = {}  # 扩展直供的页面源码：进程内传递，不落库
@@ -437,6 +438,140 @@ def _refresh_search_progress(task_id: str, shared: dict) -> None:
     db.save_task(task)
 
 
+# ---------------------------------------------------------------- 本地图片
+
+IMAGE_STAGES = ["Image loading", "OCR processing", "Text compliance analysis", "Visual compliance analysis", "Report generation"]
+
+
+def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", description: str = "", platform: str = "Amazon") -> dict:
+    import shutil
+    from .config import IMAGES_DIR
+
+    now = db.now_ms()
+    product = {
+        "id": db.uid("PROD"), "url": "", "name": product_name or "Uploaded product images",
+        "platform": platform, "status": "pending", "progress": 0, "stage": IMAGE_STAGES[0],
+        "riskLevel": "none", "findingIds": [], "findingCount": 0, "ocr": [], "vision": [], "textReview": [],
+        "data": {"name": product_name, "brand": brand, "description": description,
+                 "bullets": [], "images": len(blobs), "imageFiles": []},
+    }
+    task = {
+        "id": db.uid("SCAN"), "type": "images", "source": "upload", "status": "running",
+        "createdAt": now, "startedAt": now, "finishedAt": None, "target": product["name"],
+        "platform": platform, "keyword": None, "currentStage": IMAGE_STAGES[0], "progress": 0,
+        "stages": [{"name": n, "status": "pending", "startedAt": None, "finishedAt": None} for n in IMAGE_STAGES],
+        "products": [product["id"]], "findings": [], "scannedProducts": 0,
+        "pendingProducts": 1, "failedProducts": 0, "completedProducts": 0, "findingsCount": 0,
+        "coverage": image_review.coverage(product),
+    }
+    # 任务发布与线程注册是一个生命周期操作：
+    # 任务一旦可被发现，停止/恢复/删除就必须看到它的第一个停止事件
+    with _image_lifecycle_lock:
+        try:
+            product["data"]["imageFiles"] = [ocr.save_image(product["id"], i, blob) for i, blob in enumerate(blobs)]
+            db.save_record(task, [product], [])
+            _launch(task["id"], _run_images)
+        except Exception:
+            shutil.rmtree(IMAGES_DIR / product["id"], ignore_errors=True)
+            db.delete_record(task["id"])
+            raise
+    return task
+
+
+def _run_images(task_id: str, stop: threading.Event) -> None:
+    from .config import IMAGES_DIR
+
+    rec = db.get_record(task_id)
+    if not rec or not rec["productList"]:
+        return
+    task, product = rec["task"], rec["productList"][0]
+    settings = db.get_settings()
+    findings: list[dict] = []
+    rules_done = False
+    # 从不可变的落盘原图整体重跑：一次原子检查点替换全部 findings，
+    # 恢复或进程重启后不会产生重复
+    task.update(findings=[], findingsCount=0, error=None, completedProducts=0, pendingProducts=1)
+    task["stages"] = [{"name": n, "status": "pending", "startedAt": None, "finishedAt": None} for n in IMAGE_STAGES]
+    product.update(ocr=[], vision=[], textReview=[], findingIds=[], findingCount=0, riskLevel="none", status="scanning")
+
+    def checkpoint(finished: bool = False) -> bool:
+        task["coverage"] = image_review.coverage(product, rules_done, finished)
+        task["findings"] = [f["id"] for f in findings]
+        task["findingsCount"] = len(findings)
+        product.update(findingIds=task["findings"], findingCount=len(findings), riskLevel=review.risk_of(findings))
+        return db.save_image_progress(task, product, findings, stop)
+
+    if not checkpoint():
+        return
+    try:
+        blobs = []
+        for i, name in enumerate(IMAGE_STAGES):
+            if stop.is_set():
+                return
+            _set_stage(task, i, "running")
+            product.update(stage=name, progress=task["progress"])
+            if not checkpoint():
+                return
+            if i == 0:
+                for filename in product["data"]["imageFiles"]:
+                    if stop.is_set() or not db.get_record(task_id):
+                        return
+                    blobs.append((IMAGES_DIR / product["id"] / filename).read_bytes())
+            elif i == 1:
+                for index, blob in enumerate(blobs):
+                    if stop.is_set():
+                        return
+                    product["ocr"].append(image_review.run_ocr(blob, f"IMG-{index + 1}"))
+                    if not checkpoint():
+                        return
+            elif i == 2:
+                findings = image_review.rule_review(product, task["platform"], lambda: db.uid("FND"))
+                rules_done = True
+                # 严格的上下文审查：每张图的引用保持独立
+                for result in product["ocr"]:
+                    if stop.is_set():
+                        return
+                    if result["status"] != "completed":
+                        state = {"imageId": result["imageId"], "status": "failed", "message": "OCR text unavailable"}
+                        extra = []
+                    elif not result["text"].strip():
+                        state = {"imageId": result["imageId"], "status": "not_needed", "message": "No OCR text detected"}
+                        extra = []
+                    else:
+                        extra, state = image_review.model_review(None, result["imageId"], product, result["text"], task["platform"], settings, "llm", lambda: db.uid("FND"))
+                    product["textReview"].append(state)
+                    findings = image_review.dedupe(findings + extra)
+                    if not checkpoint():
+                        return
+                if product["data"].get("name") or product["data"].get("description"):
+                    extra, state = image_review.model_review(None, None, product, "", task["platform"], settings, "llm", lambda: db.uid("FND"))
+                    product["textReview"].append(state)
+                    findings = image_review.dedupe(findings + extra)
+            elif i == 3:
+                for index, blob in enumerate(blobs):
+                    if stop.is_set():
+                        return
+                    extra, state = image_review.model_review(blob, f"IMG-{index + 1}", product, product["ocr"][index]["text"], task["platform"], settings, "vision", lambda: db.uid("FND"))
+                    product["vision"].append(state)
+                    findings = image_review.dedupe(findings + extra)
+                    if not checkpoint():
+                        return
+            _set_stage(task, i, "completed")
+            if not checkpoint():
+                return
+        task.update(status="completed", finishedAt=db.now_ms(), progress=100, currentStage=None,
+                    completedProducts=1, pendingProducts=0, scannedProducts=1)
+        product.update(status="completed", progress=100, stage="Complete")
+        checkpoint(finished=True)
+    except Exception:
+        task.update(status="failed", finishedAt=db.now_ms(), error="Image processing failed; review incomplete", failedProducts=1, pendingProducts=0)
+        product.update(status="failed", stage="Failed")
+        for stage in task["stages"]:
+            if stage["status"] == "running":
+                stage["status"] = "failed"
+        checkpoint()
+
+
 # ---------------------------------------------------------------- 生命周期
 
 def _launch(task_id: str, runner) -> None:
@@ -461,6 +596,10 @@ def _launch(task_id: str, runner) -> None:
 
 def halt(task_id: str, timeout: float = 8.0) -> None:
     """发停止信号并等待任务线程退出（删除任务前调用，防止线程复活已删数据）。"""
+    rec = db.get_record(task_id)
+    if rec and rec["task"].get("type") == "images":
+        stop_images(task_id)
+        return  # 无需等待远程调用：受守卫的写入无法复活该任务
     _pending_html.pop(task_id, None)
     with _lock:
         event = _stops.get(task_id)
@@ -471,10 +610,51 @@ def halt(task_id: str, timeout: float = 8.0) -> None:
         thread.join(timeout)
 
 
+def stop_images(task_id: str) -> dict | None:
+    with _image_lifecycle_lock:
+        with _lock:
+            event = _stops.get(task_id)
+        return db.stop_image_task(task_id, event)
+
+
+def delete_images(task_id: str) -> bool:
+    """删除与图片任务的停止/恢复串行化，而不是与远程调用串行化。"""
+    import shutil
+    from .config import IMAGES_DIR
+
+    with _image_lifecycle_lock:
+        rec = db.get_record(task_id)
+        if not rec:
+            return False
+        stop_images(task_id)
+        db.delete_record(task_id)
+        for product in rec["productList"]:
+            shutil.rmtree(IMAGES_DIR / product["id"], ignore_errors=True)
+        return True
+
+
+def resume_images(task_id: str) -> dict | None:
+    with _image_lifecycle_lock:
+        rec = db.get_record(task_id)
+        if not rec:
+            return None
+        task = rec["task"]
+        if task["status"] != "stopped":
+            return task
+        # 旧的模型调用可能还在收尾；它自己的停止事件会拦下它的全部写入，
+        # 即使新线程已把任务重新置为 running
+        task.update(status="running", finishedAt=None, error=None)
+        db.save_task(task)
+        _launch(task_id, _run_images)
+        return task
+
+
 def stop(task_id: str) -> dict | None:
     rec = db.get_record(task_id)
     if not rec:
         return None
+    if rec["task"].get("type") == "images":
+        return stop_images(task_id)
     with _lock:
         event = _stops.get(task_id)
     if event:
@@ -498,6 +678,8 @@ def resume(task_id: str) -> dict | None:
     if not rec:
         return None
     task = rec["task"]
+    if task.get("type") == "images":
+        return resume_images(task_id)
     if task["status"] != "stopped":
         return task
     task["status"] = "running"
