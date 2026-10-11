@@ -1,7 +1,8 @@
 """页面抓取与商品信息抽取（纯 stdlib 解析，无 bs4 依赖）。
 
-按平台（Amazon / eBay / Shopee / Lazada / Walmart / Temu / Shopify）适配真实页面结构：
-- 平台专属的标题 / 价格 / 五点 / 描述 / 品牌 / 图片选择器
+按平台（Amazon / eBay / Shopee / Lazada / Walmart / Temu / Shopify / 京东 / 淘宝 / 天猫）适配真实页面结构：
+- 平台专属的标题 / 价格 / 五点 / 描述 / 品牌 / 图片选择器；哈希类名（淘宝/天猫 CSS Module）用前缀匹配
+- 无"五点说明"的平台用参数对（品牌：苹果）或描述里的 • 条目兜底
 - page_text 限定在商品内容区域，并过滤网页模板（导航/客服/页脚）噪声，
   避免把平台 chrome 文案误当商品内容送审
 - 商品图 URL 预过滤（图标/精灵图/占位图不进下载与 OCR）
@@ -48,12 +49,17 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "hosts": ["ebay."],
         "title_classes": ["x-item-title__mainTitle", "it-ttl"],
         "price_classes": ["x-price-primary", "prcIsum", "mm-saleDscPrc"],
-        "bullet_region_classes": ["ux-layout-section-evo__col"],
         "desc_ids": ["viTabs_0_is", "desc_div"],
         "brand_classes": ["x-item-title__brand"],
         "seller_classes": ["x-sellercard-atf__info__about-seller", "mbg-nw"],
         "image_classes": ["ux-image-carousel-item", "vi-image-gallery"],
         "content_ids": ["CenterPanelInternal", "mainContent"],
+        # Item specifics：--features 区内每个 col 是 <dt>标签</dt><dd>值</dd> 一对；
+        # 值里带 infotip 气泡说明，只取前两段（标签+值）
+        "pair_within_classes": ["ux-layout-section--features"],
+        "pair_item_classes": ["ux-layout-section-evo__col"],
+        "pair_first_two": True,
+        "pair_item_exclude_class_prefixes": ["x-price-transparency-overlay"],
         "link_patterns": ["/itm/"],
     },
     {
@@ -71,6 +77,8 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "hosts": ["shopee."],
         "title_classes": ["product-title"],
         "price_classes": ["price"],
+        # Shopee 的 li 多为导航/推荐位噪声，要点优先取描述里的 • 条目
+        "prefer_desc_bullets": True,
         "content_ids": ["main"],
         "link_patterns": ["-i."],
     },
@@ -98,6 +106,42 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "desc_classes": ["product-single__description", "product__description"],
         "content_ids": ["MainContent", "main"],
         "link_patterns": ["/products/"],
+    },
+    # 京东（新版 PC 结构）：商品名只在 <title>（h1 是计算器挂件），参数区值在前标签在后
+    {
+        "name": "jd",
+        "hosts": ["jd.com", "360buy"],
+        "prefer_html_title": True,
+        "price_classes": ["pc-component-price-root"],
+        "seller_classes": ["top-shop-info"],
+        "image_ids": ["spec-img"],
+        "image_classes": ["zoom-img"],
+        "pair_within_class_prefixes": ["highlight-attrs"],
+        "pair_item_classes": ["item"],
+        "pair_swap": True,
+        "link_patterns": ["item.jd.com"],
+    },
+    # 淘宝/天猫（CSS Module 哈希类名）：标题/参数类名按前缀匹配，<title> 兜底
+    {
+        "name": "taobao",
+        "hosts": ["taobao."],
+        "prefer_html_title": True,
+        "price_classes": ["price-wrapper", "price-value"],
+        "price_class_prefixes": ["highlightPrice--", "normalPrice--"],
+        "pair_item_class_prefixes": ["generalParamsInfoItem--"],
+        # 重点参数区 DOM 是值在前、标签在后
+        "pair_item_swap_class_prefixes": ["emphasisParamsInfoItem--"],
+        "link_patterns": ["item.htm"],
+    },
+    {
+        "name": "tmall",
+        "hosts": ["tmall."],
+        "prefer_html_title": True,
+        "title_class_prefixes": ["MainTitle--", "mainTitle--", "ItemTitle--"],
+        "price_class_prefixes": ["highlightPrice--", "normalPrice--"],
+        "pair_item_class_prefixes": ["generalParamsInfoItem--"],
+        "pair_item_swap_class_prefixes": ["emphasisParamsInfoItem--"],
+        "link_patterns": ["detail.tmall.com", "item.htm"],
     },
 ]
 
@@ -173,6 +217,16 @@ def _image_key(url: str) -> str:
     return _AMAZON_SIZE.sub(r".\1", clean)
 
 _BOILER_SENT = [p.lower() for p in _CHROME_PHRASES]
+
+# 各平台 <title>/og:title 的站点后缀与营销尾巴（"-淘宝网"、"| eBay"、"【行情 报价 价格 评测】-京东"等）
+_TITLE_TRASH = re.compile(
+    r"(\s*【[^】]*】)*\s*[-—–_|｜]\s*(淘宝网|tmall\.com\s*天猫|天猫|京东商城?|京东|eBay|Shopee[^|｜]*)$",
+    re.I,
+)
+
+
+def _clean_title(text: str) -> str:
+    return _TITLE_TRASH.sub("", re.sub(r"\s+", " ", str(text or "")).strip()).strip()
 
 
 def _profile_for(url: str) -> dict | None:
@@ -264,21 +318,81 @@ class _ProductParser(HTMLParser):
         self._skip_depth = 0  # script/style 等非文本标签深度
         self._content_depth = 0
         self.seen_content_region = False
+        self._pairs: list[list] = []  # 打开中的参数对容器：[入栈位置, 文本缓冲]
 
     # ---------------- 匹配辅助 ----------------
 
     def _any_stack(self, ids_key: str = "", classes_key: str = "") -> bool:
         ids = set(self.profile.get(ids_key, [])) if ids_key else set()
         classes = set(self.profile.get(classes_key, [])) if classes_key else set()
+        # 哈希类名（CSS Module，如 MainTitle--PiA4nmJz）按前缀匹配：xxx_classes 附带 xxx_class_prefixes
+        prefixes = tuple(self.profile.get(classes_key.replace("_classes", "_class_prefixes"), [])) if classes_key else ()
         for _tag, eid, ecls, _ in self._stack:
             if eid and eid in ids:
                 return True
-            if ecls and any(c in ecls.split() for c in classes):
-                return True
+            if ecls:
+                tokens = ecls.split()
+                if any(c in tokens for c in classes):
+                    return True
+                if prefixes and any(t.startswith(p) for t in tokens for p in prefixes):
+                    return True
         return False
 
     def _in_region(self, ids_key: str = "", classes_key: str = "") -> bool:
         return self._any_stack(ids_key, classes_key)
+
+    # ---------------- 参数对（label：value）抓取 ----------------
+    # 无"五点说明"的平台（京东/淘宝/天猫/eBay item specifics）用逐项容器拼成参数对兜底
+
+    def _is_pair_item(self, eid: str, ecls: str) -> bool:
+        if ecls:
+            tokens = ecls.split()
+            # 排除项：eBay 价格优惠明细等复用 ux-labels-values 的非参数容器
+            excludes = self.profile.get("pair_item_exclude_class_prefixes", [])
+            if any(t.startswith(p) for t in tokens for p in excludes):
+                return False
+            if any(c in tokens for c in self.profile.get("pair_item_classes", [])):
+                return True
+            prefixes = self.profile.get("pair_item_class_prefixes", [])
+            if any(t.startswith(p) for t in tokens for p in prefixes):
+                return True
+        elif eid and eid in set(self.profile.get("pair_item_ids", [])):
+            return True
+        return False
+
+    def _pair_swap_for(self, eid: str, ecls: str) -> bool:
+        """该参数项是否是「值在前、标签在后」的 DOM（京东参数区、淘宝/天猫重点参数）。"""
+        if self.profile.get("pair_swap"):
+            return True
+        if ecls:
+            tokens = ecls.split()
+            prefixes = self.profile.get("pair_item_swap_class_prefixes", [])
+            if any(t.startswith(p) for t in tokens for p in prefixes):
+                return True
+        eid_prefixes = self.profile.get("pair_item_swap_ids", [])
+        return bool(eid and eid in eid_prefixes)
+
+    def _in_pair_scope(self) -> bool:
+        """配置了 pair_within_* 时只在该区域内认参数项，否则全页有效。"""
+        if not any(k in self.profile for k in ("pair_within_ids", "pair_within_classes", "pair_within_class_prefixes")):
+            return True
+        return self._any_stack("pair_within_ids", "pair_within_classes")
+
+    def _emit_pair(self, buf: list[str], swap: bool):
+        segs = []
+        for s in buf:
+            if s and (not segs or segs[-1] != s):
+                segs.append(s)
+        if not segs:
+            return
+        if self.profile.get("pair_first_two") and len(segs) > 2:
+            segs = segs[:2]  # eBay 值里带 infotip 气泡长文本，只取标签+值
+        if swap:  # 值在前、标签在后的 DOM：换回「标签：值」
+            segs = [segs[-1], *segs[:-1]] if len(segs) >= 2 else segs
+        text = f"{segs[0]}：{' '.join(segs[1:])}" if len(segs) >= 2 else segs[0]
+        text = text.strip()
+        if 6 <= len(text) <= 300:
+            self.buckets["bullets"].append(text)
 
     # ---------------- 标签事件 ----------------
 
@@ -306,6 +420,9 @@ class _ProductParser(HTMLParser):
             self.seen_content_region = True
         if tag not in _VOID_TAGS:  # void 元素无闭合标签，入栈会错位
             self._stack.append((tag, eid, ecls, opened))
+            # 参数项容器开抓（京东/淘宝/天猫/eBay item specifics）
+            if self._is_pair_item(eid, ecls) and self._in_pair_scope():
+                self._pairs.append([len(self._stack), [], self._pair_swap_for(eid, ecls)])
 
         if tag == "meta":
             key = (attr.get("property") or attr.get("name") or "").lower()
@@ -350,6 +467,10 @@ class _ProductParser(HTMLParser):
                 self._content_depth = max(0, self._content_depth - 1)
             if ptag in _SKIP_TAGS or (ptag == "script" and self._json_buf is None):
                 self._skip_depth = max(0, self._skip_depth - 1)
+        # 参数项容器闭合：拼成「标签：值」进五点桶
+        while self._pairs and self._pairs[-1][0] > len(self._stack):
+            _pos, buf, swap = self._pairs.pop()
+            self._emit_pair(buf, swap)
         if tag == "script" and self._json_buf is not None:
             raw = "".join(self._json_buf).strip()
             self._json_buf = None
@@ -394,10 +515,18 @@ class _ProductParser(HTMLParser):
         if self._capture:
             self._buf.append(data)
         text = re.sub(r"\s+", " ", data).strip()
+        if self._pairs and text and not _looks_like_code(text):
+            for pair in self._pairs:  # 参数对值可能是链接（chrome），但在这里是数据
+                pair[1].append(text)
         if len(text) < 2 or _looks_like_code(text):
             return
-        # 链接/按钮内的文本是页面 chrome（如"查看更多商品信息"跳转按钮），不进商品桶
+        # 链接/按钮内的文本是页面 chrome（如"查看更多商品信息"跳转按钮），不进商品桶；
+        # 但品牌/卖家区域内的链接文字本身就是店铺名（京东/eBay 店铺卡），放行
         if self._in_chrome_element():
+            if self._any_stack("brand_ids", "brand_classes") and len(text) <= 120:
+                self.buckets["brand"].append(text)
+            elif self._any_stack("seller_ids", "seller_classes") and len(text) <= 160:
+                self.buckets["seller"].append(text)
             return
         # 平台桶：按画像归类页面文字
         if self._in_region("bullet_region_ids", "bullet_region_classes") and 6 <= len(text) <= 300:
@@ -463,12 +592,14 @@ def _parse_seller(raw: str) -> str:
         r"sold by\s+([\w\s&.'\-]+?)(?:\s+and\b|\s+ships|\s*$)",
         r"visit the\s+([\w\s&.'\-]+?)\s+store",
         r"由\s*([\w\s&.'\-一-鿿]+?)\s*(?:销售|发货|售卖)",
+        r"([\w一-鿿&.'\-]{2,40}?(?:旗舰店|自营店|专卖店|专营店))",  # 京东/天猫店铺卡：xx旗舰店
         r"seller\s*[:：]\s*([\w\s&.'\-]+)",
     ):
         m = re.search(pat, raw, re.I)
         if m:
             return m.group(1).strip()[:80]
-    return ""
+    # 无固定句式时（eBay 卖家卡等）取区域文本首部，避免漏掉纯店名
+    return raw[:80] if re.search(r"[A-Za-z一-鿿]", raw) else ""
 
 
 def _extract_seller(buckets_seller: list[str], buckets_brand: list[str]) -> tuple[str, bool]:
@@ -485,7 +616,8 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     """从 HTML 抽取商品信息：平台画像优先，JSON-LD/OG 补充，通用解析兜底。"""
     profile = _profile_for(url)
     parser = _ProductParser(url, profile)
-    parser.feed(html[:800_000])
+    # eBay 等页面正文在 1.3MB+ 处（前几百 KB 是 CSS/JS），截断预算要覆盖真实商品区
+    parser.feed(html[:3_000_000])
     b = parser.buckets
 
     # 亚马逊画廊补全：<img> 只能抓到主图（缩略图小尺寸被 _IMAGE_DENY 过滤），
@@ -499,10 +631,10 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     node = _first_product_node(parser.json_ld) or {}
     offers = node.get("offers") if isinstance(node.get("offers"), dict) else {}
 
-    # 价格：平台桶 > JSON-LD > og meta
+    # 价格：平台桶 > JSON-LD > og meta（￥ 为全角人民币符号，淘宝/天猫页面使用）
     price = ""
     if b["price"]:
-        m = re.search(r"([$€£¥]\s?[\d,]+(?:\.\d{1,2})?)", " ".join(b["price"]))
+        m = re.search(r"([$€£¥￥]\s?[\d,]+(?:\.\d{1,2})?)", " ".join(b["price"]))
         price = m.group(1) if m else b["price"][0]
     if not price:
         price = str(offers.get("price") or parser.meta.get("og:price:amount") or "")
@@ -511,15 +643,21 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
             price = f"${price}"
         elif price and currency:
             price = f"{currency} {price}"
+    if price and not re.search(r"[$€£¥￥]", price) and (profile or {}).get("name") in ("jd", "taobao", "tmall"):
+        price = f"¥{price}"  # 国内平台币种符号常被拆进图标字体/独立 span，纯数字价格补 ¥
 
+    # 京东/淘宝/天猫的 h1 是挂件或缺失，商品名以 <title> 为准；其余平台保持原优先级
+    html_title = _clean_title(parser.title)
     name = (
         (b["title"][0] if b["title"] else "")
         or node.get("name")
         or parser.meta.get("og:title")
+        or (html_title if (profile or {}).get("prefer_html_title") else "")
         or (parser.h1[0] if parser.h1 else "")
-        or parser.title
+        or html_title
         or "Unknown product"
     )
+    name = _clean_title(name)
     brand = ""
     if b["brand"]:
         brand = _parse_brand(" ".join(b["brand"]))
@@ -528,7 +666,22 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     seller, official_store = _extract_seller(b["seller"], b["brand"])
 
     description = " ".join(b["desc"]) if b["desc"] else (node.get("description") or parser.meta.get("og:description") or "")
-    bullets = _dedup_keep_order(b["bullets"] or parser.list_items)[:8]
+    # 无五点说明的平台（Shopee/eBay 等）：描述里的 • 条目可拆成要点
+    desc_parts = [p.strip() for p in re.split(r"[\n•]\s*", str(description or "")) if 6 <= len(p.strip()) <= 300]
+    bullets = _dedup_keep_order(b["bullets"])[:8]
+    if not bullets and (profile or {}).get("prefer_desc_bullets") and len(desc_parts) >= 2:
+        bullets = _dedup_keep_order(desc_parts)[:8]
+    if not bullets:
+        bullets = _dedup_keep_order(parser.list_items)[:8]
+    if not bullets and len(desc_parts) >= 2:
+        bullets = _dedup_keep_order(desc_parts)[:8]
+    if not brand:
+        # 参数对兜底：「品牌：ROG」/「Brand: Apple」
+        for item in bullets:
+            m = re.match(r"(?:品牌|Brand|Manufacturer)\s*[:：]\s*(.+)$", item, re.I)
+            if m:
+                brand = m.group(1).strip()[:60]
+                break
 
     image = node.get("image")
     if isinstance(image, str):
