@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Projects · Compliance Scanner</title>
+    <link rel="stylesheet" href="../css/app.css">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.1/dist/index.global.js"></script>
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+    <style type="text/tailwindcss">
+  @theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --radius-sm: var(--radius-sm);
+    --radius-md: var(--radius-md);
+    --radius-lg: var(--radius-lg);
+  }
+  @layer base {
+    body { background: var(--background); color: var(--foreground); }
+    td, th { @apply break-words; }
+    th { @apply whitespace-nowrap; }
+  }
+    </style>
+</head>
+<body class="min-h-screen font-sans antialiased">
+  <div class="app">
+    <aside class="sidebar">
+      <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Collapse sidebar"><i class="ic" data-lucide="panel-left"></i></button>
+      <nav class="nav">
+        <a class="nav-link" href="search.html" data-nav-key="new"><i class="ic" data-lucide="plus-circle"></i> <span data-i18n="New">New</span></a>
+        <a class="nav-link" href="projects.html" data-nav-key="projects"><i class="ic" data-lucide="activity"></i> <span data-i18n="Projects">Projects</span></a>
+        <a class="nav-link" href="reports.html" data-nav-key="reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <a class="nav-link" href="settings.html" data-nav-key="settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
+      </nav>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 data-i18n="Projects">Projects</h1>
+          <span data-i18n="Live status of every scan task">Live status of every scan task</span>
+        </div>
+        <div class="topbar-actions"></div>
+      </header>
+      <div class="content">
+        <div class="card">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta" data-i18n="Scan Tasks">Scan Tasks</span>
+              <span class="section-title" data-i18n="Running status">Running status</span>
+              <span class="subtitle" data-i18n="Every scan you launch lands here. Open its report from the right side when it finishes.">Every scan you launch lands here. Open its report from the right side when it finishes.</span>
+            </div>
+            <span class="meta" id="count"></span>
+          </div>
+          <hr class="hr">
+          <div class="field mb-2"><label class="label" for="f-type">任务类型</label><select class="select select-auto" id="f-type"><option value="all">全部类型</option><option value="exact">Exact</option><option value="search">Search</option><option value="images">商品图片</option></select></div>
+          <div id="table" aria-live="polite"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../services/db.js"></script>
+  <script src="../services/scanService.js"></script>
+  <script src="../services/productService.js"></script>
+  <script src="../services/reportService.js"></script>
+  <script src="../services/settingsService.js"></script>
+  <script src="../js/i18n.js"></script>
+  <script src="../js/common.js"></script>
+  <script src="../js/projects.js"></script>
+  <script>lucide.createIcons();</script>
+</body>
+</html>

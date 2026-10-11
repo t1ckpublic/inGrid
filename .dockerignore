@@ -1,0 +1,11 @@
+.git/
+.trae/
+.traces/
+_backup/
+**/node_modules/
+**/__pycache__/
+Agent/data/
+trae-library/
+_profile_test.py
+up.bat
+Improvement.md

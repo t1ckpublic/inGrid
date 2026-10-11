@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>New Scan · Compliance Scanner</title>
+    <link rel="stylesheet" href="../css/app.css">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.1/dist/index.global.js"></script>
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+    <style type="text/tailwindcss">
+  @theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --radius-sm: var(--radius-sm);
+    --radius-md: var(--radius-md);
+    --radius-lg: var(--radius-lg);
+  }
+  @layer base {
+    body { background: var(--background); color: var(--foreground); }
+    td, th { @apply break-words; }
+    th { @apply whitespace-nowrap; }
+  }
+    </style>
+</head>
+<body class="min-h-screen font-sans antialiased">
+  <div class="app">
+    <aside class="sidebar">
+      <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Collapse sidebar"><i class="ic" data-lucide="panel-left"></i></button>
+      <nav class="nav">
+        <a class="nav-link" href="search.html" data-nav-key="new"><i class="ic" data-lucide="plus-circle"></i> <span data-i18n="New">New</span></a>
+        <a class="nav-link" href="projects.html" data-nav-key="projects"><i class="ic" data-lucide="activity"></i> <span data-i18n="Projects">Projects</span></a>
+        <a class="nav-link" href="reports.html" data-nav-key="reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <a class="nav-link" href="settings.html" data-nav-key="settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
+      </nav>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 data-i18n="New Scan">New Scan</h1>
+          <span data-i18n="Create a scan here — progress is tracked on the Projects page">Create a scan here — progress is tracked on the Projects page</span>
+        </div>
+        <div class="topbar-actions"></div>
+      </header>
+      <div class="content">
+        <div id="running-banner" class="running-banner hidden">
+          <i class="ic" data-lucide="activity"></i>
+          <span class="grow" id="running-banner-text"></span>
+          <a class="btn btn-sm btn-secondary" href="projects.html"><span data-i18n="View Projects">View Projects</span></a>
+        </div>
+        <div class="card" id="extension-card">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta">Browser Extension</span>
+              <span class="section-title">浏览器扩展 · 页面直送</span>
+              <span class="subtitle">部分平台需登录且有反爬保护，后端无法直接抓取。安装扩展后，在商品页点击左侧悬浮按钮，即可把当前页面送回审查。</span>
+            </div>
+            <span class="badge badge-sevinfo" id="ext-status">检测中…</span>
+          </div>
+          <hr class="hr">
+          <div id="ext-installed" class="stack hidden">
+            <div class="evidence">扩展已安装（v<span id="ext-version"></span>）。打开任意商品详情页，点击页面左侧的「合规审查」悬浮按钮即可送审；进度在「项目」页跟踪。</div>
+            <div>
+              <a class="btn btn-secondary btn-sm" href="/extension.zip" download><i class="ic" data-lucide="download"></i> 重新下载扩展</a>
+            </div>
+          </div>
+          <div id="ext-not-installed" class="stack hidden">
+            <div class="evidence">未检测到扩展。下载后按以下步骤安装：</div>
+            <div class="code">1. 下载并解压 extension.zip
+2. Chrome 地址栏打开 chrome://extensions，开启右上角「开发者模式」
+3. 点「加载已解压的扩展程序」，选择解压后的文件夹
+4. 回到本页，状态将自动变为「已安装」</div>
+            <div>
+              <a class="btn btn-primary" href="/extension.zip" download><i class="ic" data-lucide="download"></i> 下载扩展</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="quick-review">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta" data-i18n="Quick Review">Quick Review</span>
+              <span class="section-title">文本直审 · 敏感词与合规快检</span>
+              <span class="subtitle" data-i18n="Paste a title / bullets / description / ad copy (any language) and run the rule engine + optional LLM/RAG review instantly.">Paste a title / bullets / description / ad copy (any language) and run the rule engine + optional LLM/RAG review instantly.</span>
+            </div>
+          </div>
+          <hr class="hr">
+          <form id="form-review" class="stack">
+            <div class="form-grid">
+              <div class="field full">
+                <label class="label" for="review-text">待审查文案 <span class="req">*</span></label>
+                <textarea class="textarea" id="review-text" placeholder="e.g. BEST #1 wireless charger, cures insomnia, FDA approved, 最好用第一名…"></textarea>
+              </div>
+              <div class="field">
+                <label class="label" for="review-platform" data-i18n="Platform">Platform</label>
+                <select class="select" id="review-platform"></select>
+              </div>
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary" id="btn-review"><i class="ic" data-lucide="shield-check"></i> <span data-i18n="Run Review">Run Review</span></button>
+            </div>
+          </form>
+          <div id="review-result" class="stack mt-3 hidden"></div>
+        </div>
+
+        <section class="card" id="image-review" aria-labelledby="image-review-title">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta">Image Review</span>
+              <h2 class="section-title" id="image-review-title" style="margin:0">商品图片审查 · 文字与画面风险</h2>
+              <span class="subtitle">同一批图片作为一个商品，提取图片文字并使用独立视觉模型审查画面；未配置或检查失败会明确标记未完整审查。</span>
+            </div>
+            <a class="btn btn-sm btn-secondary" href="settings.html#vision-settings">配置视觉模型</a>
+          </div>
+          <hr class="hr">
+          <form id="form-images" class="stack">
+            <fieldset id="image-fields" class="image-fields stack">
+              <div class="field">
+                <label class="label" for="image-files">商品图片 <span class="req">*</span></label>
+                <div id="image-dropzone" class="image-dropzone">
+                  <i class="ic ic-lg" data-lucide="images" aria-hidden="true"></i>
+                  <span>拖放图片到这里，或使用下方文件选择器</span>
+                  <input id="image-files" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-describedby="image-limits image-error">
+                  <span id="image-limits" class="hint">1–8 张 JPEG / PNG / WebP；每张 ≤ 8 MiB，合计 ≤ 32 MiB，每张 ≤ 20MP。不接受动画或 SVG；真实格式由服务器复核。</span>
+                </div>
+                <p id="image-error" class="image-error hidden" role="alert"></p>
+                <div id="image-previews" class="image-previews" aria-live="polite"></div>
+                <span id="image-count" class="hint">尚未选择图片</span>
+              </div>
+              <div class="form-grid">
+                <div class="field"><label class="label" for="image-product-name">商品名称（可选）</label><input class="input" id="image-product-name" maxlength="300" autocomplete="off"></div>
+                <div class="field"><label class="label" for="image-brand">品牌（可选）</label><input class="input" id="image-brand" maxlength="200" autocomplete="off"></div>
+                <div class="field full"><label class="label" for="image-description">补充描述（可选）</label><textarea class="textarea" id="image-description" maxlength="10000" placeholder="补充商品用途、材质、目标市场或需要重点关注的内容"></textarea></div>
+                <div class="field"><label class="label" for="image-platform">平台（可选）</label><select class="select" id="image-platform"></select></div>
+              </div>
+              <label class="image-consent" for="image-consent"><input type="checkbox" id="image-consent" required><span>我同意将本批图片及商品信息发送到服务器，并将图片发送给设置中独立配置的视觉 API 进行审查，可能产生模型费用。请勿上传个人隐私、机密或无权分享的内容。</span></label>
+              <p class="hint">AI 仅提供风险提示，不是法律鉴定；不进行专利/商标数据库图像比对，不核实授权或认证。</p>
+              <div><button type="submit" class="btn btn-primary" id="btn-images" disabled><i class="ic" data-lucide="scan-eye"></i> 开始图片审查</button></div>
+            </fieldset>
+          </form>
+          <div id="image-result" class="stack mt-3 hidden" aria-live="polite" role="status"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="../services/db.js"></script>
+  <script src="../services/scanService.js"></script>
+  <script src="../services/productService.js"></script>
+  <script src="../services/reportService.js"></script>
+  <script src="../services/settingsService.js"></script>
+  <script src="../js/i18n.js"></script>
+  <script src="../js/common.js"></script>
+  <script src="../js/search.js"></script>
+  <script>lucide.createIcons();</script>
+</body>
+</html>

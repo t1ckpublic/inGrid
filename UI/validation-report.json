@@ -1,0 +1,94 @@
+{
+  "success": true,
+  "outcome": "passed",
+  "repairable": true,
+  "terminalViolations": [],
+  "terminalBlockingSummary": null,
+  "skillProvenance": {
+    "name": "solo-design",
+    "version": "2026.08.06.19.15.08",
+    "version_source": "skill-release-manifest.json",
+    "runtime_skill_dir": null,
+    "recorded_at": null,
+    "expected_version": "2026.08.06.19.15.08",
+    "status": "matched",
+    "read_status": "ok"
+  },
+  "operatingMode": "library-bound",
+  "renderBlockingErrorCount": 0,
+  "softWarningCount": 0,
+  "renderBlockingErrors": [],
+  "errorSignatures": [],
+  "softWarnings": [],
+  "repairPlanHints": [],
+  "repairActionTable": [],
+  "errorCount": 0,
+  "warningCount": 0,
+  "errors": [],
+  "warnings": [],
+  "validationRunDisciplineStatus": {
+    "declared": false,
+    "restoreMode": false,
+    "maxFullValidationRuns": null,
+    "validationHistoryCount": 0,
+    "repairLedgerCount": 0,
+    "softWarningsTriggerRepair": null,
+    "terminalState": null,
+    "nextAction": null,
+    "violations": [],
+    "success": true
+  },
+  "terminalState": null,
+  "nextCheck": {
+    "type": "finish-readiness",
+    "command": "node \"c:\\Users\\Maple\\.trae\\builtin\\design\\default\\skills\\solo-design\\shared-runtime\\deterministic-tooling\\validate-finish-readiness.mjs\" \"e:\\Repositories\\GitHub\\_notmyrepo\\ecommerce-content-compliance-review-main\\UI\" --check=all",
+    "fullValidationAllowed": false,
+    "reason": "workspace validation passed; run complete finish readiness before final delivery"
+  },
+  "repairBatch": [],
+  "repairContextPacket": {
+    "schema_version": "1.0",
+    "purpose": "small-context repair packet; read this before full validation-report.json",
+    "success": true,
+    "terminalState": null,
+    "skillProvenance": {
+      "name": "solo-design",
+      "version": "2026.08.06.19.15.08",
+      "version_source": "skill-release-manifest.json",
+      "runtime_skill_dir": null,
+      "recorded_at": null,
+      "expected_version": "2026.08.06.19.15.08",
+      "status": "matched",
+      "read_status": "ok"
+    },
+    "renderBlockingErrorCount": 0,
+    "softWarningCount": 0,
+    "renderBlockingErrors": [],
+    "repairActionTable": [],
+    "nextCheck": {
+      "type": "finish-readiness",
+      "command": "node \"c:\\Users\\Maple\\.trae\\builtin\\design\\default\\skills\\solo-design\\shared-runtime\\deterministic-tooling\\validate-finish-readiness.mjs\" \"e:\\Repositories\\GitHub\\_notmyrepo\\ecommerce-content-compliance-review-main\\UI\" --check=all",
+      "fullValidationAllowed": false,
+      "reason": "workspace validation passed; run complete finish readiness before final delivery"
+    },
+    "forbidden": [
+      "do not read validator source",
+      "do not rerun full validation when nextCheck.fullValidationAllowed=false",
+      "do not start preview/browser unless user explicitly asks",
+      "do not hand-edit repair ledger fields"
+    ]
+  },
+  "projectFileHashes": {
+    "compliance-scanner.design": "cf086dc882a3bd8701801c1db30ffdda3fb354cdaf643af8d0f12d53eae9d9b5",
+    "colors_and_type.css": "c6f13266aa0b9fbfdf7d30503b2229977cdf55820ff22192a5743cd2ab83052c",
+    "runtime-orchestration-summary.json": "a2154b4d4f3771bbcdbb3151059f744d7286434d7661fbb2d3d418f8e4f8dacd",
+    "pages/report-detail.html": "f02ff8302529aba64c7c85b0d54ac029c38427017ce43cad8ada77c4bbcb591f",
+    "pages/reports.html": "be6f451e53ae9cdc8e033b71b73e16807d42b5990dd61f4361e4f5bac30b15f9",
+    "pages/search.html": "2a6e1d771a9f1de51c2c6bcfdb08c64302d344e44a68849609693e69acc4c5a7",
+    "pages/settings.html": "1c5e06b351a4c8c794a2b001d323db11b4596544633485a2bf4b98d5d2a67fb8"
+  },
+  "designDir": "e:\\Repositories\\GitHub\\_notmyrepo\\ecommerce-content-compliance-review-main\\UI",
+  "expectedPages": 4,
+  "requireInteractions": "nav-scan:search.html,nav-reports:search.html,nav-settings:search.html,nav-scan:reports.html,nav-reports:reports.html,nav-settings:reports.html,nav-scan:report-detail.html,nav-reports:report-detail.html,nav-settings:report-detail.html,back-reports:report-detail.html,back-report:report-detail.html,nav-scan:settings.html,nav-reports:settings.html,nav-settings:settings.html",
+  "checkedAt": "2026-10-01T12:45:49.142Z"
+}

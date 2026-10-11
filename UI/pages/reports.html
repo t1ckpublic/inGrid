@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reports · Compliance Scanner</title>
+    <link rel="stylesheet" href="../css/app.css">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.1/dist/index.global.js"></script>
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+    <style type="text/tailwindcss">
+  @theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --radius-sm: var(--radius-sm);
+    --radius-md: var(--radius-md);
+    --radius-lg: var(--radius-lg);
+  }
+  @layer base {
+    body { background: var(--background); color: var(--foreground); }
+    td, th { @apply break-words; }
+    th { @apply whitespace-nowrap; }
+  }
+    </style>
+</head>
+<body class="min-h-screen font-sans antialiased">
+  <div class="app">
+    <aside class="sidebar">
+      <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Collapse sidebar"><i class="ic" data-lucide="panel-left"></i></button>
+      <nav class="nav">
+        <a class="nav-link" href="search.html" data-nav-key="new"><i class="ic" data-lucide="plus-circle"></i> <span data-i18n="New">New</span></a>
+        <a class="nav-link" href="projects.html" data-nav-key="projects"><i class="ic" data-lucide="activity"></i> <span data-i18n="Projects">Projects</span></a>
+        <a class="nav-link" href="reports.html" data-nav-key="reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <a class="nav-link" href="settings.html" data-nav-key="settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
+      </nav>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 data-i18n="Reports">Reports</h1>
+          <span data-i18n="Browse and manage scan reports">Browse and manage scan reports</span>
+        </div>
+        <div class="topbar-actions">
+          <a class="btn btn-primary" href="search.html"><i class="ic" data-lucide="plus"></i> <span data-i18n="New Scan">New Scan</span></a>
+        </div>
+      </header>
+      <div class="content">
+        <div class="card">
+          <div class="toolbar">
+            <div class="search-input grow">
+              <span class="lead"><i class="ic" data-lucide="search"></i></span>
+              <input class="input" id="q" type="text" placeholder="Search by URL, keyword, platform or ID" data-i18n-ph="Search by URL, keyword, platform or ID" autocomplete="off">
+            </div>
+            <div class="filters">
+              <select class="select select-auto" id="f-status">
+                <option value="all" data-i18n="All statuses">All statuses</option>
+                <option value="running" data-i18n="Running">Running</option>
+                <option value="completed" data-i18n="Completed">Completed</option>
+                <option value="stopped" data-i18n="Stopped">Stopped</option>
+                <option value="failed" data-i18n="Failed">Failed</option>
+                <option value="pending" data-i18n="Pending">Pending</option>
+              </select>
+              <select class="select select-auto" id="f-type">
+                <option value="all" data-i18n="All types">All types</option>
+                <option value="exact" data-i18n="Exact">Exact</option>
+                <option value="search" data-i18n="Search">Search</option>
+                <option value="images">商品图片</option>
+              </select>
+            </div>
+          </div>
+          <hr class="hr">
+          <div class="flex items-center justify-between mb-2">
+            <span class="meta" data-i18n="Results">Results</span>
+            <span class="tiny" id="count">0 reports</span>
+          </div>
+          <div id="table"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../services/db.js"></script>
+  <script src="../services/scanService.js"></script>
+  <script src="../services/productService.js"></script>
+  <script src="../services/reportService.js"></script>
+  <script src="../services/settingsService.js"></script>
+  <script src="../js/i18n.js"></script>
+  <script src="../js/common.js"></script>
+  <script src="../js/reports.js"></script>
+  <script>lucide.createIcons();</script>
+</body>
+</html>
