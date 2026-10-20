@@ -46,6 +46,8 @@ PLATFORM_DOMAINS = {
     "Shopify": "myshopify.com",
     "Temu": "temu.com",
     "Walmart": "walmart.com",
+    "AliExpress": "aliexpress.com",
+    "Etsy": "etsy.com",
     "Taobao": "taobao.com",
     "Tmall": "tmall.com",
     "JD": "jd.com",

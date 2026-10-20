@@ -1,4 +1,4 @@
-"""图片提取与审查合并的回归测试（20261011 五平台修复轮）。"""
+"""图片提取与审查合并的回归测试（20261011 五平台修复轮 + 20261020 国内三平台轮）。"""
 from __future__ import annotations
 
 from app.pipeline import review, rules
@@ -93,3 +93,314 @@ def test_comment_images_excluded():
     urls = p["imageUrls"]
     assert any("main.jpg" in u for u in urls)
     assert not any("buyer-show" in u for u in urls)
+
+
+def test_taobao_detail_images_ranked_before_decoration():
+    """淘宝/天猫：图文详情（descV8）图排在页面装饰图之前，即使装饰图 DOM 更靠前。"""
+    html = """
+    <html><body><main>
+      <h1>测试商品</h1>
+      <div class="some-decoration"><img src="https://img.alicdn.com/logo-noise.jpg_800x800q90.jpg"></div>
+      <div class="other-decor"><img src="https://img.alicdn.com/banner-noise.jpg_1500x256q90.jpg"></div>
+      <div class="descV8-singleImage"><img src="https://img.alicdn.com/detail-real.jpg_1200x1200q90.jpg"></div>
+    </main></body></html>
+    """
+    p = extract_product(html, "https://item.taobao.com/item.htm?id=1")
+    urls = p["imageUrls"]
+    assert "detail-real" in " ".join(urls)  # 图文详情图被拾取
+    assert urls.index([u for u in urls if "detail-real" in u][0]) < \
+        urls.index([u for u in urls if "logo-noise" in u][0])  # 详情图排在装饰图之前
+
+
+def test_jd_gallery_and_detail_kept_recommendation_excluded():
+    """京东：画廊缩略图 / 主图 / 图文详情图保留，最近感兴趣推荐位图剔除。"""
+    html = """
+    <html><body><main>
+      <h1>测试商品</h1>
+      <div class="image-carousel-track vertical">\
+<div class="item"><img class="image" src="https://img.jd.com/gallery1.jpg"></div></div>
+      <div class="stage" id="spec-n1"><img class="zoom-img" id="spec-img" src="https://img.jd.com/main.jpg"></div>
+      <div class="recommend continuous-product"><img src="https://img.jd.com/rec-noise.jpg"></div>
+      <div id="detail-main"><img class="shop-editor-floor" src="https://img.jd.com/detail1.jpg"></div>
+    </main></body></html>
+    """
+    p = extract_product(html, "https://item.jd.com/1.html")
+    urls = p["imageUrls"]
+    assert any("gallery1" in u for u in urls)   # 画廊商品图
+    assert any("main.jpg" in u for u in urls)   # 主图 stage
+    assert any("detail1" in u for u in urls)    # 图文详情
+    assert not any("rec-noise" in u for u in urls)  # 推荐位非商品图
+
+
+def test_alibaba_user_content_images_excluded():
+    """阿里系用户内容图（问大家头像 / 默认头像 / 评价图）按 URL 特征剔除。"""
+    html = """
+    <html><body><main>
+      <h1>测试商品</h1>
+      <img src="https://img.alicdn.com/avatar.jpg_!!1-0-userheaderimgshow.jpg">
+      <img src="https://img.alicdn.com/def.jpg_!!0-mytaobao.jpg">
+      <img src="https://img.alicdn.com/rate.jpg_!!1-0-rate.jpg">
+      <img src="https://img.alicdn.com/real.jpg_800x800q90.jpg">
+    </main></body></html>
+    """
+    p = extract_product(html, "https://item.taobao.com/item.htm?id=1")
+    urls = p["imageUrls"]
+    assert any("real.jpg" in u for u in urls)
+    assert not any(k in u for u in urls for k in ("userheaderimgshow", "0-mytaobao", "-0-rate"))
+
+
+def test_jd_cdn_size_normalized_and_lazyload_collected():
+    """京东：/nX/ 缩略段升为 n0 原图、sWxH_jfs 缩放前缀去除；图文详情 data-lazyload 真图入集。"""
+    html = """
+    <html><body><main>
+      <h1>测试商品</h1>
+      <div class="image-carousel-track vertical">\
+<div class="item"><img class="image" src="//img10.360buyimg.com/n1/s50x50_jfs/t1/aaa/1.jpg"></div></div>
+      <div class="stage" id="spec-n1"><img class="zoom-img" id="spec-img" \
+src="//img10.360buyimg.com/n0/jfs/t1/bbb/2.jpg!q70.dpg"></div>
+      <div id="detail-main"><img class="shop-editor-floor" \
+data-lazyload="//img13.360buyimg.com/imgzone/jfs/t1/ccc/3.jpg"></div>
+    </main></body></html>
+    """
+    p = extract_product(html, "https://item.jd.com/1.html")
+    urls = p["imageUrls"]
+    assert any("img10.360buyimg.com/n0/jfs/t1/aaa/1.jpg" in u for u in urls)  # 缩略图升为 n0 原图
+    assert not any("s50x50" in u for u in urls)     # 缩放前缀已去除
+    assert not any("!q70" in u for u in urls)       # 降质后缀已去除
+    assert any("imgzone/jfs/t1/ccc/3.jpg" in u for u in urls)  # 懒加载图文详情图
+
+
+def test_1688_gallery_background_and_detail_images():
+    """1688：图库缩略图在 style 背景图里（.jpg_b.jpg / .jpg_.webp 变体归一化），
+    图文详情图采集，店铺推荐位剔除。"""
+    html = """
+    <html><body>
+      <div id="productTitle"><div class="module-od-title"><div class="title-content"><h1>铁皮棘轮套装</h1></div></div></div>
+      <div id="gallery" class="module-od-picture-gallery">
+        <div class="pic-list-for-plugin">
+          <span style="background-image: url(&quot;https://cbu01.alicdn.com/img/ibank/O1CN01abc_!!1-0-cib.jpg_b.jpg&quot;);"></span>
+        </div>
+        <div class="od-gallery-preview"><img class="preview-img" \
+src="https://cbu01.alicdn.com/img/ibank/O1CN01abc_!!1-0-cib.jpg_.webp"></div>
+      </div>
+      <div id="description" class="module-od-product-description"><div class="html-description">\
+<img src="https://cbu01.alicdn.com/img/ibank/3804351040_1080661166.jpg"></div></div>
+      <div class="module-od-shop-product-recommend"><img class="offer-img" \
+src="https://cbu01.alicdn.com/img/ibank/rec-noise.jpg"></div>
+    </body></html>
+    """
+    p = extract_product(html, "https://detail.1688.com/offer/1.html")
+    urls = p["imageUrls"]
+    assert any(u.endswith("O1CN01abc_!!1-0-cib.jpg") for u in urls)  # 背景图 + src 变体归一化到原图
+    assert not any("_b.jpg" in u or "_.webp" in u for u in urls)
+    assert sum(1 for u in urls if "O1CN01abc" in u) == 1  # 同图多来源折叠成一张
+    assert any("3804351040" in u for u in urls)  # 图文详情图
+    assert not any("rec-noise" in u for u in urls)  # 店铺推荐位剔除
+
+
+def test_suning_images_from_src_large():
+    """苏宁：真图在 src-large / src-medium（src 是本地/占位），_800w_800h 尺寸后缀去除；
+    推荐位 / 二维码等非商品图剔除。"""
+    html = """
+    <html><body>
+      <div class="proinfo-title"><h1 id="itemDisplayName">联想小新Air14</h1></div>
+      <div class="proinfo-left"><div id="imgZoom" class="imgzoom"><div class="imgzoom-thumb"><ul>
+        <li><a href="javascript:;"><img src="https://product.suning.com/x_files/s.gif" \
+src-large="//imgservice.suning.cn/uimg1/b2c/image/abc123.png_800w_800h_4e" \
+src-medium="//imgservice.suning.cn/uimg1/b2c/image/abc123.png_800w_800h_4e"></a></li>
+      </ul></div></div></div>
+      <div id="J-procon-desc" class="prod-detail-container">\
+<img src="//imgservice.suning.cn/uimg1/b2c/image/detail9.jpg_800w_800h_4e"></div>
+      <a class="product-img"><img src="//imgservice.suning.cn/uimg1/b2c/image/rec-noise.png_800w_800h_4e"></a>
+    </body></html>
+    """
+    p = extract_product(html, "https://product.suning.com/0000000000/1.html")
+    urls = p["imageUrls"]
+    assert any(u == "https://imgservice.suning.cn/uimg1/b2c/image/abc123.png" for u in urls)  # src-large 真图去尺寸后缀
+    assert not any("_800w_800h" in u for u in urls)
+    assert any("detail9.jpg" in u for u in urls)  # 图文详情图
+    assert not any("rec-noise" in u for u in urls)  # 推荐位剔除
+
+
+def test_vip_images_from_data_original():
+    """唯品会：真图在 data-original（src 是本地/占位），_420x420_90 尺寸后缀与
+    _750x8000_85.jpg!85.webp 格式尾巴归一化；评论图 / 推荐位 / 二维码剔除。"""
+    html = """
+    <html><body>
+      <div class="M-pic"><div id="J-mer-ImgReview"><div class="show-midpic">
+        <a class="J-mer-bigImgZoom"><img class="slide-mid-pic lazy" src="./x_files/08c3.jpg" \
+data-original="//h2.appsimg.com/a.appsimg.com/upload/merchandise/pdcvis/679901/2025/1017/5/08c3fa71-aaaa_420x420_90.jpg"></a>
+      </div></div>
+      <div id="J-sImg-wrap" class="pic-slider-wrap"><div id="J-img-content">
+        <div class="pic-slider-items"><img class="J-mer-smallImg" src="./x_files/08c3.jpg" \
+data-original="//h2.appsimg.com/a.appsimg.com/upload/merchandise/pdcvis/679901/2025/1017/5/08c3fa71-aaaa_420x420_90.jpg"></div>
+      </div></div></div>
+      <div class="dc-img"><div class="dc-img-detail"><div class="img-6xx-bg">
+        <img class="img-detail-images" src="./x_files/59b9.jpg" \
+data-original="https://h2.appsimg.com/a.appsimg.com/upload/merchandise/pdcvis/679901/2025/1017/44/59b928fc-bbbb_750x8000_85.jpg!85.webp"></div></div></div>
+      <div class="re-product"><img src="//h2.appsimg.com/a.appsimg.com/upload/rec-noise_420x420_90.jpg"></div>
+      <div class="comment-pic"><img src="//h2.appsimg.com/a.appsimg.com/upload/comment-noise_420x420_90.jpg"></div>
+      <img class="J_qrcode_img" data-original="//b.appsimg.com/2016/06/17/863/1466134037230.jpg">
+    </body></html>
+    """
+    p = extract_product(html, "https://detail.vip.com/detail-679901-1.html")
+    urls = p["imageUrls"]
+    assert any(u.endswith("08c3fa71-aaaa.jpg") for u in urls)  # data-original 主图去尺寸后缀
+    assert any(u.endswith("59b928fc-bbbb.jpg") for u in urls)  # 详情图去尺寸后缀与 !85.webp 尾巴
+    assert not any("_420x420" in u or "_750x8000" in u or "!85" in u for u in urls)
+    assert not any(k in u for u in urls for k in ("rec-noise", "comment-noise", "1466134037230"))
+
+
+def test_domestic_platforms_title_price_seller():
+    """1688 / 苏宁 / 唯品会：标题、价格（含拆分币种符号 / 按钮内价格）、卖家抽取。"""
+    html_1688 = """
+    <html><body>
+      <div id="productTitle"><div class="module-od-title"><div class="title-content"><h1>铁皮棘轮套装</h1></div></div></div>
+      <div id="mainPrice" class="module-od-main-price"><span class="currency-unit">¥</span><span class="currency">50</span></div>
+      <div class="shop-company-name">宁波航升工具有限公司</div>
+    </body></html>
+    """
+    p = extract_product(html_1688, "https://detail.1688.com/offer/1.html")
+    assert p["name"] == "铁皮棘轮套装"
+    assert p["price"] == "¥50"
+    assert p["seller"] == "宁波航升工具有限公司"
+
+    html_suning = """
+    <html><body>
+      <div class="proinfo-title"><h1 id="itemDisplayName">联想小新Air14</h1></div>
+      <div id="mainPrice" class="price-container"><dl class="price-promo"><li><dt>\
+<span id="promPriceText">易购价</span></dt><dd>\
+<span class="mainprice"><i>¥</i>5999.<span>00</span></span></dd></li></dl></div>
+      <div class="header-shop-inline"><a class="header-shop-name">联想苏宁自营旗舰店</a></div>
+    </body></html>
+    """
+    p2 = extract_product(html_suning, "https://product.suning.com/0000000000/1.html")
+    assert p2["name"] == "联想小新Air14"
+    assert p2["price"] == "¥5999"  # ¥ 与数值被拆成多个节点，归并后拼接
+    assert p2["seller"] == "联想苏宁自营旗舰店"
+    assert p2["officialStore"] is True
+
+    html_vip = """
+    <html><body>
+      <div class="pib-title"><span class="pib-vendor-vipsale">唯品自营</span>\
+<p class="pib-title-detail" title="艾莎女童闪灯鞋">艾莎女童闪灯鞋</p></div>
+      <button type="submit" id="J-cartAdd-submit">\
+<span class="finalPrice_price" title="92">¥92<span class="price_suff"></span></span></button>
+    </body></html>
+    """
+    p3 = extract_product(html_vip, "https://detail.vip.com/detail-679901-1.html")
+    assert p3["name"] == "艾莎女童闪灯鞋"
+    assert p3["price"] == "¥92"  # 价格位于加购按钮（chrome）内仍应采集
+    assert p3["seller"] == "唯品自营"
+
+
+def test_suning_platform_ad_stripped_before_scan():
+    """苏宁页头/页脚的平台推广文案（扫一扫/下载APP/关注公众号）不应进入送审文本。"""
+    from app.pipeline.fetch import _filter_chrome
+
+    ad = "扫一扫 下载苏宁易购APP 关注苏宁推客公众号 自购省钱·分享赚钱 扫一扫 下载苏宁金融APP"
+    assert _filter_chrome(ad) == ""  # 整句都是平台广告，直接清空
+
+    # 广告与商品正文混排：只剥离广告，保留正文
+    mixed = "联想小新Air14 14英寸轻薄本。扫一扫 下载苏宁易购APP 关注苏宁推客公众号。"
+    cleaned = _filter_chrome(mixed)
+    assert "联想小新Air14" in cleaned
+    assert not any(k in cleaned for k in ("扫一扫", "公众号", "APP", "自购省钱"))
+
+    # 剥离后送审不应再触发「联系方式/外链」规则（平台的锅不该算到商品头上）
+    findings = rules.scan_text(cleaned, "page_text", lambda: "F1")
+    assert not any(f["title"] == "Contact info / external link in listing" for f in findings)
+
+
+def test_walmart_field_regex_and_price():
+    """Walmart Atomic 设计系统：价格/品牌/卖家从 data-*/itemprop 锚点取名。"""
+    html = """
+    <html><body><main id="product-description-section">
+      <h1 id="main-title">REDTIGER Dash Cam Front and Rear</h1>
+      <span itemprop="price" data-seo-id="hero-price">Now $169.99</span>
+      <a data-seo-id="brand-name" href="/brand/redtiger">Visit the REDTIGER Store</a>
+      <a data-testid="seller-name-link" href="/global/seller/102833292">Redtiger Official</a>
+    </main></body></html>
+    """
+    p = extract_product(html, "https://www.walmart.com/ip/REDTIGER/12345678")
+    assert p["platformProfile"] == "walmart"
+    assert p["name"] == "REDTIGER Dash Cam Front and Rear"
+    assert p["price"] == "$169.99"  # "Now $169.99" 里的 "Now" 不作为币种前缀
+    assert p["brand"] == "REDTIGER"
+    assert p["seller"] == "Redtiger Official"
+    assert p["officialStore"] is True
+
+
+def test_etsy_jsonld_and_carousel_images():
+    """Etsy：字段走 JSON-LD，店铺名走 /shop/ 链接，主图 il_* 尺寸折叠并升级 il_fullxfull。"""
+    html = """
+    <html><head><script type="application/ld+json">
+    {"@type":"Product","name":"Beeswax Menorah","brand":{"name":"MileEnd"},
+     "offers":{"@type":"Offer","price":"408.85","priceCurrency":"HKD"},
+     "image":"https://i.etsystatic.com/1/r/il/aaa/1/il_794xN.1_abc.jpg"}
+    </script></head><body>
+      <div id="content-toggle-product-details-read-more"><p>Hand dipped beeswax menorah candle for Hanukkah gift sets</p></div>
+      <a href="https://www.etsy.com/hk-en/shop/MileEndSoapandCandle?ref=x">MileEnd</a>
+      <div class="image-carousel-container">
+        <img class="carousel-image" src="https://i.etsystatic.com/1/r/il/aaa/1/il_794xN.1_abc.jpg">
+        <img class="carousel-image" src="https://i.etsystatic.com/1/r/il/aaa/1/il_1588xN.1_abc.jpg">
+      </div>
+      <div class="v2-listing-card__info"><img src="https://i.etsystatic.com/9/r/il/zzz/2/il_170x135.2_zz.jpg"></div>
+    </body></html>
+    """
+    p = extract_product(html, "https://www.etsy.com/listing/260343047/beeswax-menorah")
+    assert p["platformProfile"] == "etsy"
+    assert p["name"] == "Beeswax Menorah"
+    assert p["price"] == "HKD 408.85"
+    assert p["seller"] == "MileEndSoapandCandle"
+    urls = p["imageUrls"]
+    assert any(u.endswith("il_fullxfull.1_abc.jpg") for u in urls)
+    assert not any("il_794xN" in u or "il_1588xN" in u for u in urls)  # 同图不同尺寸折叠
+    assert not any("2_zz" in u for u in urls)  # 推荐卡（v2-listing-card）图被排除
+
+
+def test_aliexpress_hash_class_and_js_gallery():
+    """AliExpress：哈希类名用前缀匹配，主图集从页面 JS 的 imagePathList 补全。"""
+    html = """
+    <html><body>
+      <div class="title--wrap--UUHae_g"><h1>Earphone Clip Wireless Bluetooth</h1></div>
+      <div class="price-default--current--F8OlYIo">HK$8.72</div>
+      <div class="store-info--name--E2VWTyv"><a data-pl="store-name">HHxing Store</a></div>
+      <div id="product-description" class="description--product-description--Mjtql28">
+        Wireless bone conduction earphones TWS design noise cancelling built-in mic
+      </div>
+    </body></html>
+    <script>window.runParams={"imagePathList":["https://ae-pic-a1.aliexpress-media.com/kf/Sabc.jpg","https://ae-pic-a1.aliexpress-media.com/kf/Sdef.jpg"]};</script>
+    """
+    p = extract_product(html, "https://www.aliexpress.com/item/1005006123456789.html")
+    assert p["platformProfile"] == "aliexpress"
+    assert p["name"] == "Earphone Clip Wireless Bluetooth"
+    assert p["price"] == "HK$8.72"
+    assert p["seller"] == "HHxing Store"
+    assert any(u.endswith("/Sabc.jpg") for u in p["imageUrls"])
+    assert any(u.endswith("/Sdef.jpg") for u in p["imageUrls"])
+
+
+def test_temu_js_data_and_recommend_excluded():
+    """Temu：标题/价格走 DOM，店铺与图集从 window.rawData 补全；推荐位商品图被排除。"""
+    html = """
+    <html><body>
+      <h1 class="HZ_BBbqn">TWS A9 Pro Earbuds</h1>
+      <div id="goods_price"><span>R$35,81</span></div>
+      <div id="goodsDetail">Rechargeable Battery with ANATEL Approval Number for wireless use</div>
+      <div id="goodsRecommend" class="js-goods-list">
+        <img src="https://img.kwcdn.com/local-image/s132/rec/rec-a_1024x1024.png">
+      </div>
+    </body></html>
+    <script>window.rawData={"goods":{"goodsName":"TWS A9 Pro Earbuds","minOnSalePriceStr":"R$35,81",
+      "gallery":[{"url":"https:\\u002F\\u002Fimg.kwcdn.com\\u002Flocal-image\\u002Fs132\\u002Fg\\u002Fg1_1024x1024.png"}]},
+      "mallModule":{"data":{"mallData":{"mallName":"MIXSHOP"}}}};</script>
+    """
+    p = extract_product(html, "https://www.temu.com/g-6010998765.html")
+    assert p["platformProfile"] == "temu"
+    assert p["name"] == "TWS A9 Pro Earbuds"
+    assert p["price"] == "R$35,81"
+    assert p["seller"] == "MIXSHOP"
+    assert any("g1_1024x1024.png" in u for u in p["imageUrls"])
+    assert not any("rec-a_1024x1024" in u for u in p["imageUrls"])  # 推荐位图被排除
+

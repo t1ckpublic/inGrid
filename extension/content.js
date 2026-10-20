@@ -17,6 +17,7 @@
     var PATTERNS = [
       'amazon.', 'ebay.', 'walmart.', 'shopee.', 'lazada.', 'temu.', 'myshopify.',
       'aliexpress.', 'alibaba.', '1688.', 'taobao.', 'tmall.', 'jd.com', 'pinduoduo.',
+      'suning.', 'sunng.', 'vip.com',
       'etsy.', 'shein.', 'wish.', 'mercari.', 'rakuten.', 'bestbuy.', 'target.',
       'newegg.', 'costco.', 'flipkart.', 'coupang.', 'mercadolibre.', 'allegro.',
       'ozon.', 'wildberries.', 'zalando.', 'wayfair.', 'shopify.', 'dhgate.', 'banggood.'

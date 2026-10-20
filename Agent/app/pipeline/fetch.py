@@ -1,6 +1,6 @@
 """页面抓取与商品信息抽取（纯 stdlib 解析，无 bs4 依赖）。
 
-按平台（Amazon / eBay / Shopee / Lazada / Walmart / Temu / Shopify / 京东 / 淘宝 / 天猫）适配真实页面结构：
+按平台（Amazon / eBay / Shopee / Lazada / Walmart / Temu / AliExpress / Etsy / Shopify / 京东 / 淘宝 / 天猫）适配真实页面结构：
 - 平台专属的标题 / 价格 / 五点 / 描述 / 品牌 / 图片选择器；哈希类名（淘宝/天猫 CSS Module）用前缀匹配
 - 无"五点说明"的平台用参数对（品牌：苹果）或描述里的 • 条目兜底
 - page_text 限定在商品内容区域，并过滤网页模板（导航/客服/页脚）噪声，
@@ -63,15 +63,55 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "pair_item_exclude_class_prefixes": ["x-price-transparency-overlay"],
         "link_patterns": ["/itm/"],
     },
+    # 沃尔玛（walmart.com，Atomic 设计系统，几乎只用 data-testid/data-seo-id，无稳定类名）：
+    # 标题/描述有稳定 id；价格/品牌/卖家地址用 field_regex 从属性值里取；
+    # 商品图全在 srcset（?odnHeight/odnWidth 是尺寸参数，去掉即原图）
     {
         "name": "walmart",
         "hosts": ["walmart."],
         "title_ids": ["main-title"],
-        "price_classes": ["price-characteristic"],
-        "desc_ids": ["product-description"],
-        "brand_classes": ["prod-brandName"],
-        "content_ids": ["maincontent"],
+        "desc_ids": ["product-description-section", "product-description"],
+        # 主图/画廊在 hero 轮播（overflow-y-hidden 容器）；推荐位商品瓦片（ul.hidesb 横向滚动列表）非本商品图
+        "primary_image_class_prefixes": ["overflow-y-hidden"],
+        "image_exclude_class_prefixes": ["hidesb", "global-nav"],
+        "content_ids": ["product-description-section", "about-this-item-section", "item-product-details"],
+        # Atomic 设计系统无稳定类名：价格/品牌/卖家都在 data-*/itemprop 锚点的文本里
+        "field_regex": {
+            "price": r'itemprop="price"[^>]*>([^<]{1,40})<',
+            "brand": r'data-seo-id="brand-name"[^>]*>([^<]{1,60})<',
+            "seller": r'data-testid="seller-name-link"[^>]*>([^<]{1,60})<',
+        },
         "link_patterns": ["/ip/"],
+    },
+    # AliExpress（aliexpress.com，CSS Module 哈希类名）：标题/价格/店铺用哈希前缀匹配，
+    # 图文详情图 img.detail-desc-decorate-image；主图集在页面 JS 的 "imagePathList" 里
+    # （浏览器另存后 DOM 主图 src 是本地占位图，不可用）
+    {
+        "name": "aliexpress",
+        "hosts": ["aliexpress."],
+        "title_class_prefixes": ["title--wrap--"],
+        "price_class_prefixes": ["price-default--current--"],
+        "desc_ids": ["product-description"],
+        "desc_class_prefixes": ["description--product-description--"],
+        "seller_class_prefixes": ["store-info--name--"],
+        "primary_image_class_prefixes": ["detail-desc-decorate-image", "description--product-description--"],
+        "content_ids": ["product-description"],
+        "js_data": {"gallery": "imagePathList"},
+        "link_patterns": ["/item/"],
+    },
+    # Etsy（etsy.com）：页面字段用 data-* 属性（buy box / JSON-LD Product），
+    # 标题/价格/品牌/描述靠 JSON-LD 兜底；主图在 carousel-image（data-src-zoom-image 为 il_fullxfull 原图）；
+    # 推荐卡（listing-card/v2-listing-card）与买家实拍（customer-photos-carousel）排除
+    {
+        "name": "etsy",
+        "hosts": ["etsy."],
+        "desc_ids": ["content-toggle-product-details-read-more"],
+        "primary_image_class_prefixes": ["listing-page-image-carousel", "image-carousel-container", "carousel-image"],
+        "image_exclude_class_prefixes": ["listing-card", "v2-listing-card", "js-merch-stash-check-listing", "customer-photos-carousel"],
+        "content_ids": ["content-toggle-product-details-read-more"],
+        # 店铺名从店铺链接 slug 取（etsy.com/.../shop/MileEndSoapandCandle）
+        "seller_url_regex": r"/shop/([A-Za-z0-9_\-]+)",
+        "link_patterns": ["/listing/"],
     },
     {
         "name": "shopee",
@@ -96,11 +136,20 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "content_ids": ["pdp"],
         "link_patterns": ["-i", "/products/"],
     },
+    # Temu（temu.com，全 JS 渲染，CSS Module 哈希类名）：标题/价格用稳定 id，
+    # 商品数据（标题/价格/店铺/图库）在页面 JS 的 window.rawData 里（js_data）；
+    # 商品图在元素背景图与懒加载 data-src（?imageView2/2/w/N 尺寸参数去掉即原图）
     {
         "name": "temu",
         "hosts": ["temu."],
-        "title_classes": ["goods-title"],
-        "content_ids": ["app"],
+        "title_classes": ["HZ_BBbqn"],
+        "price_ids": ["goods_price"],
+        "desc_ids": ["goodsDetail"],
+        "primary_image_class_prefixes": ["goods-image-container", "_22_BWn2A", "_18lG-4NT", "_2R2avmPL"],
+        # 推荐位（Explore your interests → goodsRecommend/js-goods-list）内商品瓦片图不是本商品图
+        "image_exclude_class_prefixes": ["js-goods-list", "goodsRecommend"],
+        "content_ids": ["goodsDetail", "goods_price"],
+        "js_data": {"title": "goodsName", "price": "minOnSalePriceStr", "seller": "mallName", "gallery": "gallery"},
         "link_patterns": ["/g-", "-g-"],
     },
     {
@@ -121,7 +170,14 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "seller_classes": ["top-shop-info"],
         "image_ids": ["spec-img"],
         "image_classes": ["zoom-img"],
-        "image_exclude_class_prefixes": ["comment-root", "everyone-reviews"],  # 买家评价区
+        # 商品图（画廊缩略图 + 主图 stage）与图文详情（#detail-main 店铺装修楼层）区域内优先
+        "primary_image_class_prefixes": ["image-carousel-track", "zoom-img", "shop-editor-floor"],
+        "primary_image_ids": ["spec-img", "spec-n1", "detail-main"],
+        # 买家评价区 / 最近感兴趣推荐 / 店铺热销分类 / 店内搜索热词等非商品图区域
+        "image_exclude_class_prefixes": [
+            "comment-root", "everyone-reviews", "waist-shop-classification", "hot-cate",
+            "tool-pk-compare", "continuous-", "top-shop-info", "top-logo", "thumbnails-play-icon",
+        ],
         "pair_within_class_prefixes": ["highlight-attrs"],
         "pair_item_classes": ["item"],
         "pair_swap": True,
@@ -136,7 +192,14 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "price_class_prefixes": ["highlightPrice--", "normalPrice--"],
         # 中文平台图文详情（descV8 组件）：文字进描述桶，图片照常收集
         "desc_class_prefixes": ["descV8-"],
-        "image_exclude_class_prefixes": ["comments--", "Comment--", "imprItem--"],  # 买家评论区
+        # 商品图：画廊（picGallery--/thumbnailPic--）与图文详情（descV8-）区域内优先
+        "primary_image_class_prefixes": ["picGallery--", "thumbnailPic--", "descV8-"],
+        "primary_image_ids": ["picGalleryEle", "imageTextInfo-container", "imageTextInfo-content"],
+        # 买家评论区 / 问大家头像 / 店铺 Logo 与信用徽章等非商品图
+        "image_exclude_class_prefixes": [
+            "comments--", "Comment--", "imprItem--", "askAnswerItem--", "leftAvatar--",
+            "shopIconImg--", "creditLevelIconImg--",
+        ],
         "pair_item_class_prefixes": ["generalParamsInfoItem--"],
         # 重点参数区 DOM 是值在前、标签在后
         "pair_item_swap_class_prefixes": ["emphasisParamsInfoItem--"],
@@ -149,10 +212,87 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "title_class_prefixes": ["MainTitle--", "mainTitle--", "ItemTitle--"],
         "price_class_prefixes": ["highlightPrice--", "normalPrice--"],
         "desc_class_prefixes": ["descV8-"],
-        "image_exclude_class_prefixes": ["comments--", "Comment--", "imprItem--"],  # 买家评论区
+        "primary_image_class_prefixes": ["picGallery--", "thumbnailPic--", "descV8-"],
+        "primary_image_ids": ["picGalleryEle", "imageTextInfo-container", "imageTextInfo-content"],
+        "image_exclude_class_prefixes": [
+            "comments--", "Comment--", "imprItem--", "askAnswerItem--", "leftAvatar--",
+            "shopIconImg--", "creditLevelIconImg--",
+        ],
         "pair_item_class_prefixes": ["generalParamsInfoItem--"],
         "pair_item_swap_class_prefixes": ["emphasisParamsInfoItem--"],
         "link_patterns": ["detail.tmall.com", "item.htm"],
+    },
+    # 1688（detail.1688.com 详情页，Ant Design 风格）：标题/价格/公司名有稳定 id；
+    # 图库与图文详情是模块容器，缩略图在元素 style 的背景图里（背景图通道），
+    # 阿里图床后缀形如 .jpg_b.jpg（尺寸变体）与 .jpg_.webp（格式变体）
+    {
+        "name": "1688",
+        "hosts": ["1688.com"],
+        "title_ids": ["productTitle"],
+        "price_ids": ["mainPrice"],
+        "price_classes": ["offer-price", "offer-price-main"],
+        "desc_ids": ["description"],
+        "desc_classes": ["module-od-product-description", "html-description"],
+        "seller_classes": ["shop-company-name"],
+        "primary_image_ids": ["gallery", "description"],
+        "primary_image_class_prefixes": [
+            "module-od-picture-gallery", "od-picture-gallery-", "od-gallery-", "html-description",
+        ],
+        # 店铺店内商品推荐（offer-img）/ 猜你喜欢（recommend）/ 店铺导航图标等非本商品图
+        "image_exclude_class_prefixes": [
+            "module-od-shop-product-recommend", "recommend-gallery-turn-item-wrapper",
+            "index_module_recommend", "offer-img", "shop-icon-list", "top-menu-logo-img",
+            "user-action-icon-img", "od-shop-navigation", "shop-default",
+        ],
+        "content_ids": ["productTitle", "mainPrice", "description"],
+        "link_patterns": ["detail.1688.com", "offer/"],
+    },
+    # 苏宁易购（product.suning.com）：标题/价格在稳定 id；主图与缩略图真图在
+    # src-large / src-medium（src 只是本地/占位），图床后缀形如 _800w_800h_4e
+    {
+        "name": "suning",
+        "hosts": ["suning.", "sunng."],
+        "title_ids": ["itemDisplayName"],
+        "price_ids": ["mainPrice"],
+        "price_classes": ["mainprice"],
+        "desc_ids": ["J-procon-desc"],
+        "desc_classes": ["prod-detail-container"],
+        "brand_classes": ["brand-name", "proinfo-brand"],
+        "seller_classes": ["header-shop-name", "header-shop-inline"],
+        "primary_image_ids": ["imgZoom", "bigImg", "J-procon-desc", "hwg-xz"],
+        "primary_image_class_prefixes": ["imgzoom", "view-img", "prod-detail-container", "pro-detail-pics"],
+        # 推荐位（product-img）/ 参数区图标（icon-img）/ 评价话题头像 / 店铺二维码等非商品图
+        "image_exclude_class_prefixes": [
+            "product-img", "icon-img", "topic-avatar", "rv-target-topic", "virtual-pic",
+            "header-shop-qrcode", "identity-img", "idtycode-img", "storeimg", "store-address",
+            "headimg", "b-img", "lose-img",
+        ],
+        "content_ids": ["mainPrice", "itemDisplayName", "J-procon-desc", "J-procon-param"],
+        "link_patterns": ["product.suning.com"],
+    },
+    # 唯品会（detail.vip.com）：标题/品牌/价格类名稳定；真图在 data-original
+    # （src 为占位/本地图），图床后缀形如 _420x420_90.jpg 与 _750x8000_85.jpg!85.webp
+    {
+        "name": "vip",
+        "hosts": ["vip.com"],
+        "title_classes": ["pib-title-detail"],
+        "price_classes": ["finalPrice_price"],
+        "brand_classes": ["J_brandName", "pib-title-class"],
+        "seller_classes": ["pib-vendor-vipsale", "item-store-name"],
+        "desc_classes": ["dc-img-detail", "detail-part2"],
+        "primary_image_ids": ["J-mer-ImgReview", "J-sImg-wrap", "J-img-content", "dc-img-detail"],
+        "primary_image_class_prefixes": [
+            "pic-slider-items", "show-midpic", "slide-mid-pic", "J-mer-smallImg", "J-mer-bigImgZoom",
+            "dc-img-detail", "img-detail-images", "img-6xx-bg", "pic-slider",
+        ],
+        # 热销好货/看了又看推荐（re-product/item-img）/ 买家评论图 / 分享二维码 / 颜色尺码小图等
+        "image_exclude_class_prefixes": [
+            "re-product", "item-img", "c-comment-", "comment-pic", "J_comment", "preview-comment-pic",
+            "top-nav-pic", "qrcode-img", "J_qrcode_img", "g-qr-code-qrimg", "store-img",
+            "color-pic-wrapper", "measure-pic-wrapper", "lable_img", "price_bgimg",
+        ],
+        "content_ids": ["J-mer-ImgReview", "J-detail-all-block", "M-productInfo", "dc-img-detail"],
+        "link_patterns": ["detail.vip.com"],
     },
 ]
 
@@ -163,6 +303,18 @@ _CHROME_PHRASES = [
     "Amazon Export Sales", "free product support", "live phone/chat",
     "customer service", "add to cart", "buy now", "sign in", "create account",
 ]
+
+# 平台自身的推广/导流文案（不是商品内容）：片段命中即从页面文本中剥离。
+# 例：苏宁页头/页脚的"扫一扫 下载苏宁易购APP 关注苏宁推客公众号 自购省钱·分享赚钱 扫一扫 下载苏宁金融APP"，
+# 这类"平台广告"里的"扫一扫/公众号/二维码"会被联系方式/外链规则误判成商品合规风险（平台的锅不该算到商品头上）。
+_PLATFORM_AD_RE = re.compile(
+    r"(扫一扫|扫码(?:下载|关注|购买|领取|立减)?|下载\s*[\w\u4e00-\u9fff]{0,8}APP|"
+    r"关注\s*[\w\u4e00-\u9fff]{0,12}(?:公众号|服务号|小程序)|"
+    r"自购省钱|分享赚钱|省钱\s*[·・]\s*赚钱|"
+    r"苏宁(?:易购APP|金融APP|易购|金融|推客)|推客|"
+    r"下载APP|关注公众号|扫码关注)",
+    re.I,
+)
 
 # 无闭合标签的 void 元素：不入栈，否则栈错位、内容区域追踪失效
 _VOID_TAGS = frozenset({
@@ -206,8 +358,13 @@ def _looks_like_code(sentence: str) -> bool:
     return False
 
 # 图片 URL 噪声：图标 / 精灵图 / 占位图不进下载与 OCR
+# 末尾为阿里系用户内容（问大家头像 userheaderimgshow、默认头像 0-mytaobao、评价图 -0-rate、
+# 店铺装修 shopmanager），这些是非商品图，不应进入商品图集；
+# upload_aimg 是 Temu 的图标/广告位图床（商品图在 img.kwcdn.com/local-image 与 /product）；
+# _files/ 是浏览器"网页另存"重写的本地资源目录（样例/离线页面），非线上真图
 _IMAGE_DENY = re.compile(
-    r"(icon|sprite|pixel|spacer|transparent|loading|arrow|blank|placeholder|grey-pixel|nav-|,SS\d|_AC_US\d{2,}_|_SX\d{1,2}_)",
+    r"(icon|sprite|pixel|spacer|transparent|loading|arrow|blank|placeholder|grey-pixel|nav-|,SS\d|_AC_US\d{2,}_|_SX\d{1,2}_"
+    r"|userheaderimgshow|sns_logo|0-mytaobao|shopmanager|-0-rate\.|upload_aimg|_files/)",
     re.I,
 )
 
@@ -224,10 +381,27 @@ _AMAZON_LARGE = re.compile(r'"large"\s*:\s*"(https?://[^"]+\.(?:jpg|jpeg|png|web
 # 各平台同图多尺寸标记：折叠成同一键，避免一张图按分辨率重复下载
 _EBAY_SIZE = re.compile(r"s-l\d{2,4}(?=\.)", re.I)          # eBay：s-l140 / s-l500 / s-l1600
 _SHOPEE_SIZE = re.compile(r"@resize_w\d+[^.]*(?=\.)", re.I)  # Shopee：@resize_w797_nl
-_TB_SIZE = re.compile(r"_\d{2,4}x\d{2,4}[^/]*$")             # 阿里系：.jpg_200x200q90.jpg
+_TB_SIZE = re.compile(r"_\d{2,4}x\d{2,4}[^/]*$")             # 淘宝/天猫：.jpg_200x200q90.jpg
+# 1688 阿里图床：...cib.jpg_b.jpg（尺寸变体）与 ...cib.jpg_.webp（格式变体），去掉变体即原图
+_ALI1688_SIZE = re.compile(r"(\.(?:jpe?g|png|webp))[_.][a-z0-9]*\.(?:jpe?g|png|webp)$", re.I)
+_SUNING_SIZE = re.compile(r"_\d+w_\d+h_[0-9a-z]+$", re.I)     # 苏宁图床：xxx.png_800w_800h_4e
+# 唯品会图床：_420x420_90.jpg 尺寸后缀 + !85.webp 格式尾巴，去掉取回原图
+_VIP_SIZE = re.compile(r"_\d+x\d+_\d+(\.(?:jpe?g|png|webp))(![\w.]+)?$", re.I)
+# 沃尔玛图床：?odnHeight=117&odnWidth=117&odnBg=FFFFFF 是尺寸/背景参数，去掉 query 即原图
+_WALMART_SIZE = re.compile(r"\?odn[^\"'\s]*", re.I)
+# Temu 图床：?imageView2/2/w/150/q/50/format/avif 是缩放参数，去掉 query 即原图
+_TEMU_SIZE = re.compile(r"\?imageView2[^\"'\s]*", re.I)
+# Etsy 图床：il_75x75 / il_340x270 / il_794xN / il_1588xN 等尺寸变体，统一换 il_fullxfull 原图
+# （高度位可能是字面 N，如 il_1588xN，故高度位匹配 N 或数字）
+_ETSY_SIZE = re.compile(r"il_\d+x(?:N|\d+)(?=\.)", re.I)
+# AliExpress 图床：可选 _NxM 尺寸后缀（多数主图/详情图本就是原图，无后缀）
+_ALIEXPRESS_SIZE = re.compile(r"_\d+x\d+(?=\.(?:png|jpe?g|webp))", re.I)
 
 # 元素 style 里的背景图（京东画廊/详情图是 background-image，没有 <img>）
 _BG_URL = re.compile(r"url\(\s*['\"]?([^)'\"\s]+)")
+
+# 商品图集输出上限：商品图/图文详情图优先在前，够用即可（下游 OCR 前还会按尺寸预筛）
+_IMAGE_LIMIT = 24
 
 
 def _image_key(url: str) -> str:
@@ -237,15 +411,21 @@ def _image_key(url: str) -> str:
     clean = _EBAY_SIZE.sub("s-l", clean)
     clean = _SHOPEE_SIZE.sub("", clean)
     clean = _TB_SIZE.sub("", clean)
+    clean = _ALI1688_SIZE.sub(r"\1", clean)
+    clean = _SUNING_SIZE.sub("", clean)
+    clean = _ETSY_SIZE.sub("il_SIZE", clean)
     return clean
 
 
 def _img_size(url: str) -> int:
-    """从尺寸标记估计图的最长边像素（eBay s-l1600 / Shopee resize_w797 / 阿里 1200x1200），无标记为 0。"""
+    """从尺寸标记估计图的最长边像素（eBay s-l1600 / Shopee resize_w797 / 阿里 1200x1200 /
+    阿里 -tps-172-108 / 阿里徽章 -105-24.png），无标记为 0。"""
     m = (
         re.search(r"s-l(\d{2,4})(?=\.)", url, re.I)
         or re.search(r"@resize_w(\d+)", url, re.I)
         or re.search(r"_(\d{2,4})x(\d{2,4})[^/]*$", url)
+        or re.search(r"-tps-(\d{1,5})-(\d{1,5})", url)
+        or re.search(r"-(\d{2,4})-(\d{2,4})\.(?:png|jpe?g|webp)", url, re.I)
     )
     if not m:
         return 0
@@ -267,22 +447,60 @@ def _upscale_image_url(url: str, platform: str) -> str:
         return _SHOPEE_SIZE.sub("", clean)
     if platform in ("taobao", "tmall"):
         return _TB_SIZE.sub("", clean)
+    if platform == "1688":
+        # 阿里图床：.jpg_b.jpg（尺寸变体）/ .jpg_.webp（格式变体），去变体即原图
+        return _ALI1688_SIZE.sub(r"\1", clean)
+    if platform == "suning":
+        # 苏宁图床：xxx.png_800w_800h_4e，去尺寸后缀得原图
+        return _SUNING_SIZE.sub("", clean)
+    if platform == "vip":
+        # 唯品会图床：_420x420_90 / _750x8000_85 尺寸后缀与 !85.webp 格式尾巴，去掉取原图
+        return _VIP_SIZE.sub(r"\1", clean)
     if platform == "jd":
+        # 京东图床：路径段 /nX/ 是预设尺寸（n0 最大，n1=350 n2=160 n5=50 n9=25），
+        # 统一换回 n0 取大图；sWxH_jfs 是缩放前缀，去掉即原图；
+        # 文件名后的 !cr_/!cc_/!q/!c 是裁剪降质参数，去掉取回原始图。
+        clean = re.sub(r"/n\d+/", "/n0/", clean)
+        clean = re.sub(r"s\d+x\d+_jfs", "jfs", clean)
         return re.sub(r"![^/]*$", "", clean)  # 京东文件名不含 !，! 后必是处理后缀
+    if platform == "walmart":
+        # 沃尔玛图床：?odnHeight/odnWidth/odnBg 是缩放参数，去掉 query 即原图
+        return _WALMART_SIZE.sub("", clean)
+    if platform == "temu":
+        # Temu 图床：?imageView2/2/w/N/q/M/format/avif 是缩放参数，去掉 query 即原图
+        return _TEMU_SIZE.sub("", clean)
+    if platform == "etsy":
+        # Etsy 图床：il_300x300 / il_794xN / il_1588xN 等尺寸变体，统一换 il_fullxfull 原图
+        return _ETSY_SIZE.sub("il_fullxfull", clean)
+    if platform == "aliexpress":
+        # AliExpress 图床：可选 _NxM 尺寸后缀，去掉取回原图
+        return _ALIEXPRESS_SIZE.sub("", clean)
     return url
 
 
 _BOILER_SENT = [p.lower() for p in _CHROME_PHRASES]
 
-# 各平台 <title>/og:title 的站点后缀与营销尾巴（"-淘宝网"、"| eBay"、"【行情 报价 价格 评测】-京东"等）
+# 各平台 <title>/og:title 的站点后缀与营销尾巴（"-淘宝网"、"| eBay"、"【行情 报价 价格 评测】-京东"、
+# "- 阿里巴巴"、"【价格 图片 品牌 报价】-苏宁易购xx旗舰店"、"- Temu Brazil"、" - Etsy Hong Kong" 等）
 _TITLE_TRASH = re.compile(
-    r"(\s*【[^】]*】)*\s*[-—–_|｜]\s*(淘宝网|tmall\.com\s*天猫|天猫|京东商城?|京东|eBay|Shopee[^|｜]*)$",
+    r"(\s*【[^】]*】)*\s*[-—–_|｜]\s*(淘宝网|tmall\.com\s*天猫|天猫|京东商城?|京东|阿里巴巴|苏宁易购[^|｜]*|唯品会[^|｜]*"
+    r"|eBay|Shopee[^|｜]*|Temu[^|｜]*|Walmart\.com|AliExpress[^|｜]*|Etsy[^|｜]*)$",
     re.I,
 )
 
 
 def _clean_title(text: str) -> str:
     return _TITLE_TRASH.sub("", re.sub(r"\s+", " ", str(text or "")).strip()).strip()
+
+
+# 价格文本里提取「币种前缀 + 符号 + 数值」：字母前缀须与符号紧邻（R$35,81 / HK$8.72），
+# 避免把 "Now $169.99" 里的 "Now" 当成币种前缀
+_PRICE_RE = re.compile(r"([A-Za-z]{0,3})([$€£¥￥])\s?([\d,]+(?:\.\d{1,2})?)")
+
+
+def _clean_price(text: str) -> str:
+    m = _PRICE_RE.search(str(text or ""))
+    return f"{m.group(1)}{m.group(2)}{m.group(3)}" if m else ""
 
 
 def _profile_for(url: str) -> dict | None:
@@ -294,14 +512,24 @@ def _profile_for(url: str) -> dict | None:
 
 
 def _filter_chrome(text: str) -> str:
-    """剔除网页模板噪声句与代码句（整句判定才删）。"""
+    """剔除网页模板噪声句与代码句（整句判定才删），并剥离平台自身推广/导流文案。"""
     if not text:
         return ""
     sentences = re.split(r"(?<=[。.!?？！])\s+|\n+", text)
-    kept = [
-        s for s in sentences
-        if not any(p in s.lower() for p in _BOILER_SENT) and not _looks_like_code(s)
-    ]
+    kept = []
+    for s in sentences:
+        s = s.strip()
+        if not s:
+            continue
+        if any(p in s.lower() for p in _BOILER_SENT) or _looks_like_code(s):
+            continue
+        # 平台广告（"扫一扫 下载苏宁易购APP 关注苏宁推客公众号 自购省钱·分享赚钱"）：
+        # 片段命中即剥离；剥离后仅剩零碎词（<6 字）则整句丢弃，避免平台的锅算到商品头上
+        if _PLATFORM_AD_RE.search(s):
+            s = re.sub(r"\s+", " ", _PLATFORM_AD_RE.sub(" ", s)).strip()
+            if len(s) < 6:
+                continue
+        kept.append(s)
     return " ".join(kept)
 
 
@@ -363,6 +591,7 @@ class _ProductParser(HTMLParser):
         self.h1: list[str] = []
         self.list_items: list[str] = []
         self.images: list[str] = []
+        self.image_hints: list[bool] = []  # 与 images 平行：该图是否落在商品图/图文详情区域
         self._image_keys: dict[str, int] = {}  # 折叠键 → images 下标（同图取最大分辨率）
         self.text_parts: list[str] = []
         # 平台桶
@@ -375,6 +604,8 @@ class _ProductParser(HTMLParser):
         self._content_depth = 0
         self.seen_content_region = False
         self._pairs: list[list] = []  # 打开中的参数对容器：[入栈位置, 文本缓冲]
+        self._cur_el: tuple[str, str] = ("", "")  # 当前处理标签的 (id, class)，供 img 等 void 元素自查
+        self._primary_now = False  # 当前标签是否位于商品图/图文详情区域
 
     # ---------------- 匹配辅助 ----------------
 
@@ -396,6 +627,24 @@ class _ProductParser(HTMLParser):
 
     def _in_region(self, ids_key: str = "", classes_key: str = "") -> bool:
         return self._any_stack(ids_key, classes_key)
+
+    def _match_primary(self, eid: str, ecls: str) -> bool:
+        """当前标签是否位于商品图/图文详情区域（画像 primary_image_*）。
+
+        这些区域里的图是商品主图/图文详情图，输出时优先，避免被页面装饰图挤掉。
+        同时检查当前元素本身（img 是 void 元素，不入栈，须自查）。
+        """
+        ids = set(self.profile.get("primary_image_ids", []))
+        prefixes = tuple(self.profile.get("primary_image_class_prefixes", []))
+        if not ids and not prefixes:
+            return False
+        candidates = [(eid, ecls)] + [(sid, scls) for _t, sid, scls, _ in self._stack]
+        for cid, ccls in candidates:
+            if cid and cid in ids:
+                return True
+            if ccls and prefixes and any(t.startswith(p) for t in ccls.split() for p in prefixes):
+                return True
+        return False
 
     # ---------------- 参数对（label：value）抓取 ----------------
     # 无"五点说明"的平台（京东/淘宝/天猫/eBay item specifics）用逐项容器拼成参数对兜底
@@ -456,6 +705,9 @@ class _ProductParser(HTMLParser):
         attr = {k.lower(): (v or "") for k, v in attrs}
         eid = attr.get("id", "")
         ecls = attr.get("class", "")
+        # 当前标签上下文：供 img（void，不入栈）自查区域归属与排除规则
+        self._cur_el = (eid, ecls)
+        self._primary_now = self._match_primary(eid, ecls)
 
         # JSON-LD 单独捕获（不入 skip，不进文本流）
         if tag == "script" and attr.get("type", "").lower() == "application/ld+json":
@@ -515,8 +767,10 @@ class _ProductParser(HTMLParser):
             self._push_image(attr["data-zoom-src"])
         if attr.get("srcset"):
             self._push_srcset(attr["srcset"])
-        # 懒加载图：src 是 1×1 占位 gif（s.gif），真图在 data-src / data-ks-lazyload（淘宝天猫图文详情）
-        for lazy_attr in ("data-src", "data-ks-lazyload"):
+        # 懒加载真图：src 是占位符（s.gif / 1×1）或缺失时，真图在这些属性里。
+        # data-original（唯品会主图/详情图）、src-large / src-medium（苏宁主图，src 只是本地占位）、
+        # data-src / data-ks-lazyload（淘宝天猫图文详情）/ data-lazyload（京东图文详情 imgzone 图）
+        for lazy_attr in ("data-original", "src-large", "src-medium", "data-src", "data-ks-lazyload", "data-lazyload"):
             if attr.get(lazy_attr):
                 self._push_image(urljoin(self.base_url, attr[lazy_attr]))
         src = attr.get("src") or ""
@@ -524,11 +778,15 @@ class _ProductParser(HTMLParser):
             self._push_image(urljoin(self.base_url, src))
 
     def _image_excluded(self) -> bool:
-        """当前元素是否在评论/店铺装修等非商品图区域（画像 image_exclude_class_prefixes）。"""
+        """当前元素是否在评论/店铺装修等非商品图区域（画像 image_exclude_class_prefixes）。
+
+        img 是 void 元素不入栈，故当前元素的 class 也纳入判定（top-shop-icon 等）。
+        """
         prefixes = self.profile.get("image_exclude_class_prefixes", [])
         if not prefixes:
             return False
-        for _tag, eid, ecls, _ in self._stack:
+        cur_id, cur_cls = self._cur_el
+        for ecls in ([cur_cls] if cur_cls else []) + [cls for _t, _i, cls, _ in self._stack]:
             if ecls and any(t.startswith(p) for t in ecls.split() for p in prefixes):
                 return True
         return False
@@ -553,9 +811,12 @@ class _ProductParser(HTMLParser):
             idx = self._image_keys[key]
             if size > _img_size(self.images[idx]):
                 self.images[idx] = url  # 同图不同分辨率：原位换成最大那张
+            if self._primary_now:
+                self.image_hints[idx] = True  # 同图出现于商品图区域即标为商品图
             return
         self._image_keys[key] = len(self.images)
         self.images.append(url)
+        self.image_hints.append(self._primary_now)
 
     def _push_srcset(self, srcset: str):
         """srcset 按升序列多分辨率：倒序取，尺寸折叠后只留最大那张。"""
@@ -622,12 +883,15 @@ class _ProductParser(HTMLParser):
         if self._pairs and text and not _looks_like_code(text):
             for pair in self._pairs:  # 参数对值可能是链接（chrome），但在这里是数据
                 pair[1].append(text)
-        if len(text) < 2 or _looks_like_code(text):
+        # 单字符价格符号（苏宁价格把 ¥ 放在独立 <i>¥</i> 里）保留，其余单字符是噪声
+        if (len(text) < 2 and not re.fullmatch(r"[$€£¥￥]", text)) or _looks_like_code(text):
             return
         # 链接/按钮内的文本是页面 chrome（如"查看更多商品信息"跳转按钮），不进商品桶；
-        # 但品牌/卖家区域内的链接文字本身就是店铺名（京东/eBay 店铺卡），放行
+        # 但价格（唯品会价格放在加购按钮内）、品牌/卖家区域内的链接文字本身就是商品信息，放行
         if self._in_chrome_element():
-            if self._any_stack("brand_ids", "brand_classes") and len(text) <= 120:
+            if self._any_stack("price_ids", "price_classes") and re.search(r"[$€£¥￥\d]", text):
+                self.buckets["price"].append(text)
+            elif self._any_stack("brand_ids", "brand_classes") and len(text) <= 120:
                 self.buckets["brand"].append(text)
             elif self._any_stack("seller_ids", "seller_classes") and len(text) <= 160:
                 self.buckets["seller"].append(text)
@@ -716,6 +980,68 @@ def _extract_seller(buckets_seller: list[str], buckets_brand: list[str]) -> tupl
     return seller, official
 
 
+# ---------------- 页面内嵌 JS 数据（Temu window.rawData / AliExpress imagePathList） ----------------
+# 前端渲染或"网页另存"后，DOM 里可能取不到标题/价格/店铺/图集，改从内嵌 JSON 取。
+# 画像 js_data 形如 {"title": "goodsName", "gallery": "gallery"}，值为 JS 对象里的键名。
+
+def _json_unescape(raw: str) -> str:
+    """还原 JSON 字符串字面量里的转义（如 Temu 图床 https:\\u002F\\u002Fimg...）。"""
+    try:
+        return json.loads(f'"{raw}"')
+    except json.JSONDecodeError:
+        return raw.replace("\\/", "/")
+
+
+def _js_string(html: str, key: str) -> str:
+    """取页面内嵌 JS 里 `"key": "值"` 的字符串值（首个匹配）。"""
+    m = re.search(r'"%s"\s*:\s*"((?:[^"\\]|\\.)*)"' % re.escape(key), html)
+    return _json_unescape(m.group(1)).strip() if m else ""
+
+
+def _js_array_text(html: str, key: str) -> str:
+    """截取页面内嵌 JS 里 `"key": [ ... ]` 的数组原文（按括号配平，跳过字符串内的括号）。"""
+    m = re.search(r'"%s"\s*:\s*\[' % re.escape(key), html)
+    if not m:
+        return ""
+    start = m.end() - 1
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(start, len(html)):
+        c = html[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == '"':
+                in_str = False
+            continue
+        if c == '"':
+            in_str = True
+        elif c == "[":
+            depth += 1
+        elif c == "]":
+            depth -= 1
+            if depth == 0:
+                return html[start:i + 1]
+    return ""
+
+
+def _js_gallery(html: str, key: str) -> list[str]:
+    """取内嵌 JS 里的图片数组：对象项取 "url"（Temu gallery），纯字符串项直接取（AliExpress imagePathList）。"""
+    raw = _js_array_text(html, key)
+    if not raw:
+        return []
+    urls: list[str] = []
+    for m in re.finditer(r'"url"\s*:\s*"((?:[^"\\]|\\.)*)"', raw):
+        urls.append(_json_unescape(m.group(1)))
+    if not urls:  # imagePathList 是纯字符串数组，没有 "url" 键
+        for m in re.finditer(r'"(https?:[^"]+)"', raw):
+            urls.append(_json_unescape(m.group(1)))
+    return [u for u in urls if re.search(r"\.(png|jpe?g|webp)(\?|$)", u, re.I)]
+
+
 def extract_product(html: str, url: str) -> dict[str, Any]:
     """从 HTML 抽取商品信息：平台画像优先，JSON-LD/OG 补充，通用解析兜底。"""
     profile = _profile_for(url)
@@ -729,9 +1055,34 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     # 完整商品图集在页面 JS 的 "hiRes" 字段里，按陈列顺序补齐；
     # 仅当 hiRes 为空才回退 "large"（页面其它模块也带 "large"，避免串入无关商品图）
     if (profile or {}).get("name") == "amazon":
+        parser._cur_el = ("", "")
+        parser._primary_now = False
         gallery = _AMAZON_HIRES.findall(html) or _AMAZON_LARGE.findall(html)
         for u in gallery:
             parser._push_image(u)
+
+    # 页面内嵌 JS 数据补全（Temu window.rawData / AliExpress imagePathList）：
+    # DOM 取不到的标题/价格/店铺/图集改从内嵌 JSON 取；图集按商品主图处理（优先在前）
+    js_data = (profile or {}).get("js_data") or {}
+    if js_data:
+        if js_data.get("title") and not b["title"]:
+            v = _js_string(html, js_data["title"])
+            if v:
+                b["title"].append(v)
+        if js_data.get("price") and not b["price"]:
+            v = _js_string(html, js_data["price"])
+            if v:
+                b["price"].append(v)
+        if js_data.get("seller") and not b["seller"]:
+            v = _js_string(html, js_data["seller"])
+            if v:
+                b["seller"].append(v)
+        if js_data.get("gallery"):
+            parser._stack = []  # feed 已结束，清栈避免残留区域把图集排除掉
+            parser._cur_el = ("", "")
+            parser._primary_now = True
+            for u in _js_gallery(html, js_data["gallery"]):
+                parser._push_image(u)
 
     node = _first_product_node(parser.json_ld) or {}
     offers = node.get("offers") if isinstance(node.get("offers"), dict) else {}
@@ -739,8 +1090,8 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     # 价格：平台桶 > JSON-LD > og meta（￥ 为全角人民币符号，淘宝/天猫页面使用）
     price = ""
     if b["price"]:
-        m = re.search(r"([$€£¥￥]\s?[\d,]+(?:\.\d{1,2})?)", " ".join(b["price"]))
-        price = m.group(1) if m else b["price"][0]
+        # 币种符号与数值常被拆成相邻文本节点（苏宁 <i>¥</i>5999.<span>00</span>），拼接后归并
+        price = _clean_price(" ".join(b["price"])) or b["price"][0]
     if not price:
         price = str(offers.get("price") or parser.meta.get("og:price:amount") or "")
         currency = offers.get("priceCurrency") or parser.meta.get("og:price:currency") or ""
@@ -748,7 +1099,7 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
             price = f"${price}"
         elif price and currency:
             price = f"{currency} {price}"
-    if price and not re.search(r"[$€£¥￥]", price) and (profile or {}).get("name") in ("jd", "taobao", "tmall"):
+    if price and not re.search(r"[$€£¥￥]", price) and (profile or {}).get("name") in ("jd", "taobao", "tmall", "1688", "suning", "vip"):
         price = f"¥{price}"  # 国内平台币种符号常被拆进图标字体/独立 span，纯数字价格补 ¥
 
     # 京东/淘宝/天猫的 h1 是挂件或缺失，商品名以 <title> 为准；其余平台保持原优先级
@@ -779,6 +1130,21 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     if not official_store and (profile or {}).get("official_marker"):
         official_store = profile["official_marker"] in html  # Shopee Mall 官方店徽章节点
 
+    # 属性锚点正则取名（Walmart Atomic 设计系统无稳定类名：品牌/卖家/价格在 data-* 锚点文本里）
+    for field, pattern in ((profile or {}).get("field_regex") or {}).items():
+        m = re.search(pattern, html, re.I)
+        if not m:
+            continue
+        val = unescape(m.group(1)).strip()
+        if field == "brand" and not brand:
+            brand = _parse_brand(val)
+        elif field == "seller" and not seller:
+            seller = val[:80]
+            if _OFFICIAL_PAT.search(val):
+                official_store = True
+        elif field == "price" and not price:
+            price = _clean_price(val)
+
     description = " ".join(b["desc"]) if b["desc"] else (node.get("description") or parser.meta.get("og:description") or "")
     # 无五点说明的平台（Shopee/eBay 等）：描述里的 • 条目可拆成要点
     desc_parts = [p.strip() for p in re.split(r"[\n•]\s*", str(description or "")) if 6 <= len(p.strip()) <= 300]
@@ -798,6 +1164,8 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
                 break
 
     image = node.get("image")
+    parser._cur_el = ("", "")
+    parser._primary_now = False
     if isinstance(image, str):
         parser._push_image(image)
     elif isinstance(image, list):
@@ -807,6 +1175,12 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
 
     page_source = b["page"] if parser.seen_content_region else parser.text_parts
     page_text = _filter_chrome(" ".join(_dedup_keep_order(page_source)))[:3000]
+
+    # 图集输出：商品图/图文详情图（primary）优先在前，其余页面装饰图垫后；
+    # 这样下游截取窗口（12 张）先被真正的商品图/图文详情图占满，评论图/头像/店铺装修不再挤占。
+    # 缩略图已在收集时按尺寸下限剔除，同图多分辨率已折叠为最大那张。
+    primary = [u for u, keep in zip(parser.images, parser.image_hints) if keep]
+    others = [u for u, keep in zip(parser.images, parser.image_hints) if not keep]
 
     return {
         "brand": str(brand or ""),
@@ -820,9 +1194,7 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
         "specs": [],
         "images": len(parser.images),
         "pageText": page_text,
-        # 图集保持 DOM 顺序（画廊主图在前、图文详情在后），截取前 12 张；
-        # 缩略图已在收集时按尺寸下限剔除，同图多分辨率已折叠为最大那张
-        "imageUrls": parser.images[:12],
+        "imageUrls": (primary + others)[:_IMAGE_LIMIT],
         "platformProfile": (profile or {}).get("name", "generic"),
     }
 

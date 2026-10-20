@@ -14,13 +14,15 @@ _PLATFORM_SEARCH = {
     "Shopee": ("https://shopee.com/search?keyword={q}", ["-i."]),
     "Lazada": ("https://www.lazada.com/catalog/?q={q}", ["-i", "/products/"]),
     "Temu": ("https://www.temu.com/search_result.html?search_key={q}", ["/g-", "-g-"]),
+    "AliExpress": ("https://www.aliexpress.com/w/wholesale-{q}.html", ["/item/"]),
+    "Etsy": ("https://www.etsy.com/search?q={q}", ["/listing/"]),
     "Shopify": ("https://shopify.com/search?q={q}", ["/products/"]),
     "Taobao": ("https://s.taobao.com/search?q={q}", ["item.htm"]),
     "Tmall": ("https://list.tmall.com/search_product.htm?q={q}", ["detail.tmall.com", "item.htm"]),
     "JD": ("https://search.jd.com/Search?keyword={q}", ["item.jd.com"]),
 }
 
-_DDGS_PREFER = ("/dp/", "/gp/product", "/itm/", "/ip/", "/item/", "/product", "/p/", "-i.", "/pd/", "item.jd.com", "item.htm")
+_DDGS_PREFER = ("/dp/", "/gp/product", "/itm/", "/ip/", "/item/", "/listing/", "/product", "/p/", "-i.", "/pd/", "item.jd.com", "item.htm")
 
 
 def discover_via_platform_search(platform: str, keyword: str, limit: int = 8) -> list[dict]:
