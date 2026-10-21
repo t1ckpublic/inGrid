@@ -44,10 +44,12 @@ def _pause(stop: threading.Event, seconds: float = _STAGE_PAUSE) -> bool:
 def create_exact(target: str, html: str | None = None, source: str = "url") -> dict:
     """创建精确扫描。html 非空时跳过抓取（浏览器扩展直供页面源码）。"""
     now = db.now_ms()
+    # 按 URL 推断平台（扩展直供页面/直接贴商品链接时，报告与审查都要显示真实平台而非 fallback Amazon）
+    platform = fetch.platform_name_for(target)
     task = {
         "id": db.uid("SCAN"), "type": "exact", "status": "running",
         "createdAt": now, "startedAt": now, "finishedAt": None,
-        "target": target, "platform": None, "keyword": None,
+        "target": target, "platform": platform, "keyword": None,
         "source": source,
         "currentStage": EXACT_STAGES[0], "progress": 0,
         "stages": _new_stages(), "discovery": None,
@@ -58,7 +60,7 @@ def create_exact(target: str, html: str | None = None, source: str = "url") -> d
     product = {
         # 全局唯一：products 表 id 是全局主键，时间戳取模在并行任务下同毫秒会碰撞互覆
         "id": db.uid("PROD"),
-        "url": target, "name": target, "platform": "Exact",
+        "url": target, "name": target, "platform": platform or "Exact",
         "status": "scanning", "progress": 0, "stage": PRODUCT_STAGES[0],
         "riskLevel": "none", "findingIds": [], "findingCount": 0, "data": {}, "ocr": [],
     }

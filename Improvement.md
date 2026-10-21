@@ -1,6 +1,8 @@
 # 关于新建
-1. 苏宁检测到了“扫一扫 下载苏宁易购APP 关注苏宁推客公众号 自购省钱·分享赚钱 扫一扫 下载苏宁金融APP 扫一扫 关…” 实际上是苏宁平台自己的广告，修复这点，避免出现识别到平台内容进规则
-2. 完成对AliExpress、Temu、Etsy、Walmart的适配
+1. 完成对rakuten.co.jp、lazada.com、jp.mercari.com、coupang.com的适配
+2. 注意Mercari是二手平台，规则匹配没有那么严格
+3. 注意Rakuten页面是高度商家自定义，所以我下载了三张不同的页面以作分析
+4. 浏览器插件没有对Mercari匹配，修复
 
 # 关于项目
 1. 

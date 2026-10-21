@@ -143,8 +143,19 @@
 
   /* document_idle 时 body 已就绪；兜底防 SPA/异常页面 DOM 未挂载 */
   function mount() {
-    (document.body || document.documentElement).appendChild(host);
+    var parent = document.body || document.documentElement;
+    if (parent && host.parentNode !== parent) parent.appendChild(host);
   }
   if (document.body || document.documentElement) mount();
   else document.addEventListener('DOMContentLoaded', mount, { once: true });
+
+  /* Next.js App Router 等站点用 hydrateRoot(document) 接管整页（jp.mercari.com 即此类），
+   * hydration 不匹配时会丢弃并重建整段 DOM，把 document_idle 时注入的按钮一并清掉，
+   * 表现为「图标不出现」。监视 DOM，发现按钮被移除就重新挂载。
+   * 回调只做一次 isConnected 判断，开销可忽略。 */
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(function () {
+      if (!host.isConnected) mount();
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
 })();

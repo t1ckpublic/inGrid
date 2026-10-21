@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Compliance Scanner · 页面直送",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "在商品页点击左侧悬浮按钮，把当前页面源码送回 Compliance Scanner 做合规审查（绕过登录与反爬）。",
   "permissions": ["storage"],
   "host_permissions": ["http://localhost:18271/*"],

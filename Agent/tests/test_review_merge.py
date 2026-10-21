@@ -251,6 +251,128 @@ data-original="https://h2.appsimg.com/a.appsimg.com/upload/merchandise/pdcvis/67
     assert not any(k in u for u in urls for k in ("rec-noise", "comment-noise", "1466134037230"))
 
 
+def test_rakuten_itemprop_price_and_shopname_json():
+    """乐天：EUC-JP 页面无统一类名，价格走 span#itemPrice，商品名走 <title>（去【楽天市場】/店名），
+    店铺名在内嵌 JS 的 shopName，商品图来自 <meta itemprop="image">。"""
+    html = """
+    <html><head>
+      <meta itemprop="price" content="49973">
+      <meta itemprop="priceCurrency" content="JPY">
+      <meta itemprop="image" content="https://tshop.r10s.jp/angle/cabinet/x/4550133251924_1.jpg">
+      <title>【楽天市場】ダイワ 電動リール '23 レオブリッツ S500JP：釣具のアングル 楽天市場</title>
+    </head><body>
+      <span id="itemPrice">49,973円</span>
+      <div class="item_desc">ダイワ 電動リール レオブリッツ S500JP 4号 ハイギア</div>
+      <script>var grp15 = {"shopName":"釣具のアングル　楽天市場店"};</script>
+    </body></html>
+    """
+    p = extract_product(html, "https://item.rakuten.co.jp/angle/4550133251924/")
+    assert p["platformProfile"] == "rakuten"
+    assert p["name"] == "ダイワ 電動リール '23 レオブリッツ S500JP"
+    assert p["price"] == "¥49,973"
+    assert p["seller"] == "釣具のアングル 楽天市場店"
+    assert any("4550133251924_1.jpg" in u for u in p["imageUrls"])
+
+
+def test_mercari_datatestid_price_seller_and_related_excluded():
+    """Mercari（二手 C2C）：价格/卖家在 data-testid 锚点里（多 span 拆开需拼接），
+    商品图在 item-detail-container 内，「おすすめ」推荐位（related-item-grid）整块排除。"""
+    html = """
+    <html><head><script type="application/ld+json">
+    {"@type":"Product","name":"Nintendo Switch アーシャのアトリエ DX",
+     "image":["https://static.mercdn.net/item/detail/orig/photos/m15344624336_1.jpg?1792565122"]}
+    </script></head><body>
+      <div id="item-detail-container">
+        <img src="https://static.mercdn.net/item/detail/orig/photos/m15344624336_1.jpg?1792565122">
+        <div data-testid="price"><span class="currency">¥</span><span>3,700</span></div>
+        <div data-testid="seller-link" aria-hidden="true">
+          <figure><img alt="avatar" src="./x_files/503842446.jpg"></figure>
+          <div><p class="merText body__5616e150 primary__5616e150 bold__5616e150">しろろろろ</p></div>
+        </div>
+      </div>
+      <div id="related-item-grid"><img src="https://static.mercdn.net/item/detail/orig/photos/m999_1.jpg"></div>
+    </body></html>
+    """
+    p = extract_product(html, "https://jp.mercari.com/item/m15344624336")
+    assert p["platformProfile"] == "mercari"
+    assert p["price"] == "¥3,700"
+    assert p["seller"] == "しろろろろ"
+    urls = p["imageUrls"]
+    assert any(u.endswith("m15344624336_1.jpg") for u in urls)
+    assert not any("m999_1.jpg" in u for u in urls)  # 推荐位图被排除
+    assert not any("_files/" in u for u in urls)  # 卖家头像（网页另存本地资源）不进图集
+
+
+def test_coupang_tw_class_price_and_thumbnail_upscale():
+    """酷澎：标题 h1.product-title，价格取 DOM 大号价（twc-text-[22px]），卖家在「판매자」表格，
+    品牌馆标识（brandshop-link）判官方；缩略图去掉 /thumbnails/remote/<尺寸>/ 取原图。"""
+    html = """
+    <html><body>
+      <h1 class="product-title">쿠첸 스테인리스 가열식 가습기 3L</h1>
+      <div class="twc-text-[22px] twc-font-bold twc-text-red-500">134,410원</div>
+      <div class="product-detail-content">
+        <img src="https://thumbnail.coupangcdn.com/thumbnails/remote/230x230ex/image/retail/images/1.jpg">
+      </div>
+      <table><tbody><tr><th>판매자</th><td>쿠팡</td></tr></tbody></table>
+      <span class="brandshop-link">브랜드관</span>
+    </body></html>
+    """
+    p = extract_product(html, "https://www.coupang.com/vp/products/123456")
+    assert p["platformProfile"] == "coupang"
+    assert p["name"] == "쿠첸 스테인리스 가열식 가습기 3L"
+    assert p["price"] == "₩134,410"
+    assert p["seller"] == "쿠팡"
+    assert p["officialStore"] is True
+    assert any("thumbnails/remote/image/" in u for u in p["imageUrls"])
+    assert not any("230x230ex" in u for u in p["imageUrls"])
+
+
+def test_lazada_v2_fields_and_gallery_upscale():
+    """Lazada（PDP v2）：标题/品牌/卖家/价格都用 v2 类名前缀；价格只有纯数字时按画像币种补 RM；
+    图集 URL 去掉 _720x720q80.jpg_.webp 尺寸/格式变体取原图；卖家名不再与品牌文本串接。"""
+    html = """
+    <html><body>
+      <div class="pdp-mod-product-badge-title">MamyPoko Air Fit Marshmallow Diapers NB90</div>
+      <div class="pdp-v2-product-price-content-salePrice">57.90</div>
+      <div class="pdp-product-brand-v2">
+        <span class="pdp-product-brand-v2__name">Brand: </span>
+        <a class="pdp-product-brand-v2__brand-link" href="https://www.lazada.com.my/mamypoko/">MamyPoko</a>
+      </div>
+      <div class="seller-name-v2__detail">
+        <a class="seller-name-v2__detail-name">MamyPoko Official Store</a>
+      </div>
+      <div class="seo-gallery">
+        <img src="https://img.lazcdn.com/g/p/020dca029b4a79792c768f524d888545.jpg_720x720q80.jpg_.webp">
+      </div>
+    </body></html>
+    """
+    p = extract_product(html, "https://www.lazada.com.my/products/p-i217744271.html")
+    assert p["platformProfile"] == "lazada"
+    assert p["name"] == "MamyPoko Air Fit Marshmallow Diapers NB90"
+    assert p["price"] == "RM57.90"
+    assert p["brand"] == "MamyPoko"
+    assert p["seller"] == "MamyPoko Official Store"
+    assert any(u.endswith("020dca029b4a79792c768f524d888545.jpg") for u in p["imageUrls"])
+    assert not any("_720x720q80" in u for u in p["imageUrls"])
+
+
+def test_used_platform_mercari_relaxes_ip_and_pricing():
+    """二手平台（Mercari）从宽：品牌商标 / 误导性价格类命中降为 Low 并标注二手语境；
+    其他平台不受影响，非该两类命中的严重度保持不变。"""
+    ip_finding = {"id": "F1", "title": "敏感词命中：Pokemon", "match": "Pokemon",
+                  "category": "IP / Trademark", "severity": "High", "description": "x", "source": "product_title"}
+    med_finding = {"id": "F2", "title": "医疗功效声称（中文）", "match": "治疗失眠",
+                   "category": "Restricted claims", "severity": "High", "description": "y", "source": "bullets"}
+
+    relaxed = review._relax_used_platform([ip_finding, med_finding], "Mercari")
+    assert relaxed[0]["severity"] == "Low"
+    assert relaxed[0]["usedPlatform"] is True
+    assert relaxed[1]["severity"] == "High"  # 医疗功效不在放宽范围
+
+    same = review._relax_used_platform([dict(ip_finding)], "Amazon")
+    assert same[0]["severity"] == "High"  # 非二手平台不降级
+
+
 def test_domestic_platforms_title_price_seller():
     """1688 / 苏宁 / 唯品会：标题、价格（含拆分币种符号 / 按钮内价格）、卖家抽取。"""
     html_1688 = """

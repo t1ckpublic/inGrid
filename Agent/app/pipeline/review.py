@@ -72,6 +72,9 @@ def review_product(product: dict, platform: str, settings: dict, make_id) -> lis
         ocr_texts=ocr_texts,
     )
 
+    # 2.5) 二手/转售平台从宽：个人卖家转售正品，品牌/价格表述多为对商品的客观描述
+    findings = _relax_used_platform(findings, platform)
+
     # 3) LLM 逐条复核（配置了才跑）：来源/语境/商家合理性判决
     #    ownBrand 已确定性解决，不再重复送审
     candidates = [f for f in findings if not f.get("ownBrand")]
@@ -206,6 +209,37 @@ def _downgrade_own_brand(
                 "ownBrand": True,
             }
         out.append(f)
+    return out
+
+
+# 二手/转售平台（C2C，个人卖家）：规则匹配从宽
+# - 个人卖家转售正品，品牌词用于指代商品本身，不构成品牌方/商家营销
+# - C2C 允许议价/降价，「限时/促销」类表述不属于平台禁止的商家 listing 促销
+_USED_PLATFORMS = {"mercari"}
+_USED_RELAX_CATEGORY = {"IP / Trademark": "Low", "Misleading pricing": "Low"}
+
+
+def _relax_used_platform(findings: list[dict], platform: str) -> list[dict]:
+    """二手/转售平台降级：把品牌商标、误导性价格类命中降到 Low 并标注「二手」语境，
+    避免个人卖家转售正品时的品牌/价格表述被当作商家侵权营销误报。"""
+    if str(platform or "").strip().lower() not in _USED_PLATFORMS:
+        return findings
+    out = []
+    for f in findings:
+        target = _USED_RELAX_CATEGORY.get(str(f.get("category") or ""))
+        if (not target or f.get("ownBrand")
+                or SEVERITY_ORDER.get(f.get("severity"), 5) >= SEVERITY_ORDER.get(target, 5)):
+            # 非放宽类别 / 已按自有品牌处理 / 严重度已不高于目标级别 → 保持原样
+            out.append(f)
+            continue
+        out.append({
+            **f,
+            "severity": target,
+            "description": str(f.get("description") or "")
+            + "（二手平台：个人卖家转售，品牌/价格表述多为对商品本身的客观描述，非品牌方或商家营销文案。）",
+            "recommendation": "人工确认是否为个人转售；如为品牌方或商家账号，仍按常规标准处理。",
+            "usedPlatform": True,
+        })
     return out
 
 

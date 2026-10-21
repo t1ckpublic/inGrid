@@ -1,6 +1,7 @@
 """页面抓取与商品信息抽取（纯 stdlib 解析，无 bs4 依赖）。
 
-按平台（Amazon / eBay / Shopee / Lazada / Walmart / Temu / AliExpress / Etsy / Shopify / 京东 / 淘宝 / 天猫）适配真实页面结构：
+按平台（Amazon / eBay / Shopee / Lazada / Walmart / Temu / AliExpress / Etsy / Rakuten / Mercari /
+Coupang / Shopify / 京东 / 淘宝 / 天猫 / 1688 / 苏宁 / 唯品会）适配真实页面结构：
 - 平台专属的标题 / 价格 / 五点 / 描述 / 品牌 / 图片选择器；哈希类名（淘宝/天猫 CSS Module）用前缀匹配
 - 无"五点说明"的平台用参数对（品牌：苹果）或描述里的 • 条目兜底
 - page_text 限定在商品内容区域，并过滤网页模板（导航/客服/页脚）噪声，
@@ -127,14 +128,71 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "content_ids": ["main"],
         "link_patterns": ["-i."],
     },
+    # Lazada（lazada.*，2024+ PDP v2 结构）：旧的 pdp-price / pdp-product-description 类名已下线，
+    # 标题/价格/品牌/卖家/详情都换成 v2 类名；主图集在 gallery-preview-panel-v2，
+    # 真图还在 <noscript> 的 seo-gallery（img.lazcdn.com）与 JSON-LD image（my-test-11.slatic.net）
     {
         "name": "lazada",
         "hosts": ["lazada."],
-        "title_classes": ["pdp-product-title"],
-        "price_classes": ["pdp-price"],
-        "desc_classes": ["pdp-product-description"],
-        "content_ids": ["pdp"],
+        "title_class_prefixes": ["pdp-mod-product-badge-title"],
+        "price_class_prefixes": ["pdp-v2-product-price-content-salePrice"],
+        "brand_class_prefixes": ["pdp-product-brand-v2__brand-link"],
+        "seller_class_prefixes": ["seller-name-v2__detail-name"],
+        "desc_class_prefixes": ["pdp-product-desc-v2", "pdp-general-features"],
+        "primary_image_class_prefixes": ["item-gallery-v2", "gallery-preview-panel-v2", "seo-gallery"],
+        "image_exclude_class_prefixes": ["pdp-mod-product-badge"],  # LazMall 徽章图
+        "content_class_prefixes": ["pdp-product-detail-v2", "pdp-product-desc-v2"],
+        "currency": "RM",
         "link_patterns": ["-i", "/products/"],
+    },
+    # 乐天（item.rakuten.co.jp，页面是 EUC-JP 且高度商家自定义，无统一类名）：
+    # 商品名走 og:title「【楽天市場】商品名：店舗名」；价格/商品图在 <meta itemprop="price|image">；
+    # 店铺名在内嵌 JSON 的 "shopName"；描述在 span.item_desc（可能是富文本，内含参数表）
+    {
+        "name": "rakuten",
+        "hosts": ["rakuten.co.jp"],
+        "price_ids": ["itemPrice"],
+        "desc_classes": ["item_desc"],
+        "content_classes": ["item_desc"],
+        "js_data": {"seller": "shopName"},
+        # r3 类商家把品牌写在 item_desc 的 <table class="brand_info"> 里（ブランド：Mt.SUMI）
+        "field_regex": {"brand": r"<th[^>]*>\s*ブランド\s*</th>\s*<td[^>]*>([^<]{1,60})"},
+        "currency": "¥",
+        "link_patterns": ["item.rakuten.co.jp"],
+    },
+    # Mercari（jp.mercari.com，二手 C2C；Next.js 流式渲染，无稳定类名）：
+    # 商品名/描述/图片走 JSON-LD（@graph → Product）；价格/卖家靠 data-testid 锚点正则；
+    # 商品图在 item-detail-container 内，「おすすめ」推荐位（related-item-grid）整块排除
+    {
+        "name": "mercari",
+        "hosts": ["mercari."],
+        "prefer_desc_bullets": True,  # 二手描述是「- 項目: 値」式的条目文本
+        "primary_image_ids": ["item-detail-container"],
+        "image_exclude_ids": ["item-grid", "related-item-grid"],
+        "field_regex": {
+            "price": r'data-testid="price"[^>]*>\s*<span class="currency">([^<]*)</span>\s*<span>([^<]*)</span>',
+            "seller": r'data-testid="seller-link"[\s\S]{0,1500}?<p class="merText[^"]*">([^<]+)</p>',
+        },
+        "content_ids": ["item-detail-container"],
+        "currency": "¥",
+        "link_patterns": ["/item/"],
+    },
+    # 酷澎（coupang.com，Tailwind 风格的 twc- 动态类名）：标题 h1.product-title；
+    # 价格取 DOM 大号红色价（twc-text-[22px]，同级还有折扣率/划线价须排除）；
+    # 描述在 product-detail-content；卖家在「판매자」表格里；缩略图统一去掉 /remote/<尺寸>/ 段取原图
+    {
+        "name": "coupang",
+        "hosts": ["coupang."],
+        "title_classes": ["product-title"],
+        "price_class_prefixes": ["twc-text-[22px]"],
+        "desc_class_prefixes": ["product-detail-content"],
+        "primary_image_class_prefixes": ["product-detail-content", "vendor-item"],
+        "image_exclude_class_prefixes": ["also-bought", "rl-item"],  # 「이런건 어때요」推荐位
+        "field_regex": {"seller": r"<th[^>]*>\s*판매자\s*</th>\s*<td[^>]*>([^<]{1,60})"},
+        "official_marker": "brandshop-link",  # 品牌馆（hasBrandShop）标识
+        "content_class_prefixes": ["product-detail-content"],
+        "currency": "₩",
+        "link_patterns": ["/vp/products/"],
     },
     # Temu（temu.com，全 JS 渲染，CSS Module 哈希类名）：标题/价格用稳定 id，
     # 商品数据（标题/价格/店铺/图库）在页面 JS 的 window.rawData 里（js_data）；
@@ -396,6 +454,17 @@ _TEMU_SIZE = re.compile(r"\?imageView2[^\"'\s]*", re.I)
 _ETSY_SIZE = re.compile(r"il_\d+x(?:N|\d+)(?=\.)", re.I)
 # AliExpress 图床：可选 _NxM 尺寸后缀（多数主图/详情图本就是原图，无后缀）
 _ALIEXPRESS_SIZE = re.compile(r"_\d+x\d+(?=\.(?:png|jpe?g|webp))", re.I)
+# Lazada 图床：...jpg_720x720q80.jpg_.webp（尺寸 q 压缩 + 格式变体），去掉尾部变体即原图
+_LAZADA_SIZE = re.compile(r"_\d+x\d+(?:q\d+)?\.(?:jpe?g|png|webp)(?:_?\.?webp)?$", re.I)
+# Coupang 图床：/thumbnails/remote/<尺寸段>/image/...，去掉尺寸段即原图
+_COUPANG_SIZE = re.compile(r"(/thumbnails/remote/)[^/]+/", re.I)
+
+# JSON-LD / itemprop 里的价格常只给数字 + 币种代码：映射成展示符号
+_CURRENCY_SYMBOL = {
+    "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "CNY": "¥", "RMB": "¥",
+    "KRW": "₩", "MYR": "RM", "SGD": "S$", "HKD": "HK$", "TWD": "NT$",
+    "THB": "฿", "IDR": "Rp", "PHP": "₱", "VND": "₫", "INR": "₹", "AUD": "A$", "CAD": "C$",
+}
 
 # 元素 style 里的背景图（京东画廊/详情图是 background-image，没有 <img>）
 _BG_URL = re.compile(r"url\(\s*['\"]?([^)'\"\s]+)")
@@ -414,6 +483,8 @@ def _image_key(url: str) -> str:
     clean = _ALI1688_SIZE.sub(r"\1", clean)
     clean = _SUNING_SIZE.sub("", clean)
     clean = _ETSY_SIZE.sub("il_SIZE", clean)
+    clean = _LAZADA_SIZE.sub("", clean)
+    clean = _COUPANG_SIZE.sub(r"\1", clean)
     return clean
 
 
@@ -475,32 +546,91 @@ def _upscale_image_url(url: str, platform: str) -> str:
     if platform == "aliexpress":
         # AliExpress 图床：可选 _NxM 尺寸后缀，去掉取回原图
         return _ALIEXPRESS_SIZE.sub("", clean)
+    if platform == "lazada":
+        # Lazada 图床：...jpg_720x720q80.jpg_.webp 尺寸/格式变体，去掉尾部变体取原图
+        return _LAZADA_SIZE.sub("", clean)
+    if platform == "coupang":
+        # Coupang 图床：/thumbnails/remote/<尺寸段>/image/...，去掉尺寸段取原图
+        return _COUPANG_SIZE.sub(r"\1", clean)
+    if platform in ("mercari", "rakuten"):
+        # Mercari(mercdn) ?timestamp / 乐天(r10s) ?_ex=WxH 都是缓存/尺寸参数，去掉 query 即原图
+        return clean.split("?")[0]
     return url
 
 
 _BOILER_SENT = [p.lower() for p in _CHROME_PHRASES]
 
 # 各平台 <title>/og:title 的站点后缀与营销尾巴（"-淘宝网"、"| eBay"、"【行情 报价 价格 评测】-京东"、
-# "- 阿里巴巴"、"【价格 图片 品牌 报价】-苏宁易购xx旗舰店"、"- Temu Brazil"、" - Etsy Hong Kong" 等）
+# "- 阿里巴巴"、"【价格 图片 品牌 报价】-苏宁易购xx旗舰店"、"- Temu Brazil"、" - Etsy Hong Kong"、
+# "| Lazada Malaysia"、"- メルカリ"、"| 쿠팡" 等；乐天是「【楽天市場】商品名：店舗名」的全角冒号形式）
 _TITLE_TRASH = re.compile(
-    r"(\s*【[^】]*】)*\s*[-—–_|｜]\s*(淘宝网|tmall\.com\s*天猫|天猫|京东商城?|京东|阿里巴巴|苏宁易购[^|｜]*|唯品会[^|｜]*"
-    r"|eBay|Shopee[^|｜]*|Temu[^|｜]*|Walmart\.com|AliExpress[^|｜]*|Etsy[^|｜]*)$",
+    r"(?:(?:\s*【[^】]*】)*\s*[-—–_|｜]\s*(淘宝网|tmall\.com\s*天猫|天猫|京东商城?|京东|阿里巴巴|苏宁易购[^|｜]*|唯品会[^|｜]*"
+    r"|eBay|Shopee[^|｜]*|Temu[^|｜]*|Walmart\.com|AliExpress[^|｜]*|Etsy[^|｜]*"
+    r"|Lazada[^|｜]*|メルカリ|쿠팡)"
+    r"|：\s*[^：]{1,40})$",
     re.I,
 )
 
+# 站点名前缀（乐天：标题以「【楽天市場】」开头）
+_TITLE_LEAD = re.compile(r"^\s*【楽天市場】\s*")
+
 
 def _clean_title(text: str) -> str:
-    return _TITLE_TRASH.sub("", re.sub(r"\s+", " ", str(text or "")).strip()).strip()
+    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    return _TITLE_TRASH.sub("", _TITLE_LEAD.sub("", t)).strip()
 
 
-# 价格文本里提取「币种前缀 + 符号 + 数值」：字母前缀须与符号紧邻（R$35,81 / HK$8.72），
-# 避免把 "Now $169.99" 里的 "Now" 当成币种前缀
-_PRICE_RE = re.compile(r"([A-Za-z]{0,3})([$€£¥￥])\s?([\d,]+(?:\.\d{1,2})?)")
+# 价格文本 → 展示价。三种写法都要认：
+#   ① 符号前缀（可带字母前缀）：HK$8.72 / R$35,81 / ¥3,700
+#   ② 币种代码前缀：RM 57.90 / Rp 1.250.000（Lazada/Shopee 把 RM 与数值拆成两个节点）
+#   ③ 数值 + 后置单位：49,973 円（乐天）/ 134,410원（酷澎）
+_PRICE_CODES = r"RM|Rp|NT\$|HK\$|S\$|US\$|R\$|KRW|JPY|CNY|RMB|USD|EUR|GBP|MYR|SGD|THB|IDR|PHP|VND|TWD|AUD|CAD"
+_PRICE_RE = re.compile(
+    r"([A-Za-z]{0,3})?([$€£¥￥₩₹฿])\s?([\d,]+(?:\.\d{1,2})?)"  # ① 符号前缀
+    r"|\b(" + _PRICE_CODES + r")\.?\s*([\d,]+(?:\.\d{1,2})?)"    # ② 币种代码前缀
+    r"|([\d,]+(?:\.\d{1,2})?)\s*(円|원)",                        # ③ 数值 + 后置单位
+    re.I,
+)
+# 后置单位 → 展示符号（日元/韩元）
+_PRICE_UNIT_SYMBOL = {"円": "¥", "원": "₩"}
 
 
 def _clean_price(text: str) -> str:
     m = _PRICE_RE.search(str(text or ""))
-    return f"{m.group(1)}{m.group(2)}{m.group(3)}" if m else ""
+    if not m:
+        return ""
+    g = m.groups()
+    if g[1] is not None:  # ① 符号前缀
+        return f"{g[0] or ''}{g[1]}{g[2]}"
+    if g[3] is not None:  # ② 币种代码前缀
+        return f"{g[3].upper()} {g[4]}"
+    return f"{_PRICE_UNIT_SYMBOL.get(g[6], '')}{g[5]}"  # ③ 数值 + 后置单位
+
+
+def _has_currency_marker(price: str) -> bool:
+    """价格串是否已带币种标记（符号或 2-3 位币种代码），避免重复补符号。"""
+    if re.search(r"[$€£¥￥₩₹฿]", price):
+        return True
+    return bool(re.match(r"^\s*[A-Za-z]{2,3}\b", price))
+
+
+def _format_amount(raw: str, code: str) -> str:
+    """JSON-LD / <meta itemprop> 只给数字（+币种代码）时拼出展示价。"""
+    raw = str(raw or "").strip()
+    if not raw:
+        return ""
+    hit = _clean_price(raw)  # raw 自带符号/单位（部分站点 itemprop="price" 已带 ¥）
+    if hit:
+        return hit
+    sym = _CURRENCY_SYMBOL.get(str(code or "").upper(), "")
+    if sym:
+        return f"{sym}{raw}"
+    return f"{code} {raw}" if code else raw
+
+
+def _join_groups(m: "re.Match[str]") -> str:
+    """把正则的多个捕获组按序拼接（Mercari 价格把 ¥ 与数值拆成两个 span）。"""
+    return "".join(g for g in m.groups() if g)
 
 
 def _profile_for(url: str) -> dict | None:
@@ -509,6 +639,24 @@ def _profile_for(url: str) -> dict | None:
         if any(h in host for h in profile["hosts"]):
             return profile
     return None
+
+
+# 画像名 → 对外展示的平台名（报告/审查用；与 UI PLATFORMS、config.PLATFORM_DOMAINS 一致）
+_PROFILE_DISPLAY = {
+    "amazon": "Amazon", "ebay": "eBay", "shopee": "Shopee", "lazada": "Lazada",
+    "rakuten": "Rakuten", "mercari": "Mercari", "coupang": "Coupang", "temu": "Temu",
+    "aliexpress": "AliExpress", "etsy": "Etsy", "walmart": "Walmart", "shopify": "Shopify",
+    "jd": "JD", "taobao": "Taobao", "tmall": "Tmall", "1688": "1688",
+    "suning": "Suning", "vip": "VIP",
+}
+
+
+def platform_name_for(url: str) -> str | None:
+    """按 URL 推断平台展示名（命中画像才有值，否则 None）。"""
+    profile = _profile_for(url)
+    if not profile:
+        return None
+    return _PROFILE_DISPLAY.get(profile["name"], profile["name"].title())
 
 
 def _filter_chrome(text: str) -> str:
@@ -587,6 +735,7 @@ class _ProductParser(HTMLParser):
         # 通用回退
         self.title = ""
         self.meta: dict[str, str] = {}
+        self.itemprop: dict[str, list[str]] = {}  # <meta itemprop="..."> 内容（乐天商品图/价格用）
         self.json_ld: list[dict] = []
         self.h1: list[str] = []
         self.list_items: list[str] = []
@@ -722,8 +871,15 @@ class _ProductParser(HTMLParser):
 
         opened = False
         content_ids = set(self.profile.get("content_ids", []))
+        content_classes = set(self.profile.get("content_classes", []))
+        content_prefixes = tuple(self.profile.get("content_class_prefixes", []))
         if eid and eid in content_ids:
             opened = True
+        elif ecls and (content_classes or content_prefixes):
+            tokens = ecls.split()
+            if any(t in content_classes for t in tokens) or any(t.startswith(p) for t in tokens for p in content_prefixes):
+                opened = True
+        if opened:
             self._content_depth += 1
             self.seen_content_region = True
         if tag not in _VOID_TAGS:  # void 元素无闭合标签，入栈会错位
@@ -736,6 +892,10 @@ class _ProductParser(HTMLParser):
             key = (attr.get("property") or attr.get("name") or "").lower()
             if key and attr.get("content"):
                 self.meta[key] = attr["content"]
+            # <meta itemprop="...">（无 property/name 键）：乐天把商品图/价格放在这里
+            itemprop = (attr.get("itemprop") or "").lower()
+            if itemprop and attr.get("content"):
+                self.itemprop.setdefault(itemprop, []).append(attr["content"])
         elif tag in ("h1", "title", "li"):
             self._capture = tag
             self._buf = []
@@ -778,16 +938,22 @@ class _ProductParser(HTMLParser):
             self._push_image(urljoin(self.base_url, src))
 
     def _image_excluded(self) -> bool:
-        """当前元素是否在评论/店铺装修等非商品图区域（画像 image_exclude_class_prefixes）。
+        """当前元素是否在评论/店铺装修/推荐位等非商品图区域（画像 image_exclude_class_prefixes / _ids）。
 
-        img 是 void 元素不入栈，故当前元素的 class 也纳入判定（top-shop-icon 等）。
+        img 是 void 元素不入栈，故当前元素的 class/id 也纳入判定（top-shop-icon 等）。
         """
         prefixes = self.profile.get("image_exclude_class_prefixes", [])
-        if not prefixes:
+        ids = set(self.profile.get("image_exclude_ids", []))
+        if not prefixes and not ids:
             return False
         cur_id, cur_cls = self._cur_el
+        if cur_id and cur_id in ids:
+            return True
+        for eid in [cur_id] + [i for _t, i, _c, _ in self._stack]:
+            if eid and eid in ids:
+                return True
         for ecls in ([cur_cls] if cur_cls else []) + [cls for _t, _i, cls, _ in self._stack]:
-            if ecls and any(t.startswith(p) for t in ecls.split() for p in prefixes):
+            if ecls and prefixes and any(t.startswith(p) for t in ecls.split() for p in prefixes):
                 return True
         return False
 
@@ -971,12 +1137,18 @@ def _parse_seller(raw: str) -> str:
 
 
 def _extract_seller(buckets_seller: list[str], buckets_brand: list[str]) -> tuple[str, bool]:
-    """合并卖家/品牌区域文本，返回 (卖家名, 是否官方店)。"""
-    raw = " ".join(buckets_seller + buckets_brand)
+    """合并卖家/品牌区域文本，返回 (卖家名, 是否官方店)。
+
+    卖家桶有内容时只用卖家桶：品牌桶的内容已单独抽成 brand，混进来会污染卖家名
+    （Lazada「卖家=某店铺」+ 品牌链接文本拼接后重复）。卖家桶为空才回退品牌桶
+    （「Visit the X Store」这类店铺信息常挂在品牌元素上）。
+    """
+    raw = " ".join(buckets_seller) if buckets_seller else " ".join(buckets_brand)
+    combined = " ".join(buckets_seller + buckets_brand)
     if not raw.strip():
         return "", False
     seller = _parse_seller(raw)
-    official = bool(_OFFICIAL_PAT.search(raw))
+    official = bool(_OFFICIAL_PAT.search(combined))
     return seller, official
 
 
@@ -1064,6 +1236,7 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     # 页面内嵌 JS 数据补全（Temu window.rawData / AliExpress imagePathList）：
     # DOM 取不到的标题/价格/店铺/图集改从内嵌 JSON 取；图集按商品主图处理（优先在前）
     js_data = (profile or {}).get("js_data") or {}
+    js_seller = ""
     if js_data:
         if js_data.get("title") and not b["title"]:
             v = _js_string(html, js_data["title"])
@@ -1073,10 +1246,10 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
             v = _js_string(html, js_data["price"])
             if v:
                 b["price"].append(v)
-        if js_data.get("seller") and not b["seller"]:
-            v = _js_string(html, js_data["seller"])
-            if v:
-                b["seller"].append(v)
+        if js_data.get("seller"):
+            js_seller = _js_string(html, js_data["seller"])
+            if js_seller and not b["seller"]:
+                b["seller"].append(js_seller)
         if js_data.get("gallery"):
             parser._stack = []  # feed 已结束，清栈避免残留区域把图集排除掉
             parser._cur_el = ("", "")
@@ -1087,18 +1260,32 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     node = _first_product_node(parser.json_ld) or {}
     offers = node.get("offers") if isinstance(node.get("offers"), dict) else {}
 
-    # 价格：平台桶 > JSON-LD > og meta（￥ 为全角人民币符号，淘宝/天猫页面使用）
+    # 价格：平台桶 > 平台正则 > itemprop（乐天 <meta itemprop="price">）> JSON-LD > og meta
     price = ""
     if b["price"]:
         # 币种符号与数值常被拆成相邻文本节点（苏宁 <i>¥</i>5999.<span>00</span>），拼接后归并
         price = _clean_price(" ".join(b["price"])) or b["price"][0]
+    # 平台专属正则优先于通用兜底（Walmart itemprop 锚点 / Mercari data-testid）
+    field_patterns = (profile or {}).get("field_regex") or {}
+    if not price and field_patterns.get("price"):
+        m = re.search(field_patterns["price"], html, re.I)
+        if m:
+            raw = _join_groups(m)
+            price = _clean_price(raw) or raw
+    if not price and parser.itemprop.get("price"):
+        raw = parser.itemprop["price"][0].strip()
+        code = (parser.itemprop.get("priceCurrency") or [""])[0].strip().upper()
+        price = _format_amount(raw, code)
     if not price:
-        price = str(offers.get("price") or parser.meta.get("og:price:amount") or "")
-        currency = offers.get("priceCurrency") or parser.meta.get("og:price:currency") or ""
-        if price and currency == "USD":
-            price = f"${price}"
-        elif price and currency:
-            price = f"{currency} {price}"
+        # JSON-LD/og 兜底：保持既有展示（USD 用 $，其余 "CODE 数值"），不套用符号映射
+        raw = str(offers.get("price") or parser.meta.get("og:price:amount") or "").strip()
+        code = str(offers.get("priceCurrency") or parser.meta.get("og:price:currency") or "").upper()
+        if raw:
+            price = f"${raw}" if code == "USD" else (f"{code} {raw}" if code else raw)
+    # 纯数字/无币种标记的价格按画像币种补符号（Lazada 57.90 → RM57.90；乐天 49,973 → ¥49,973）
+    currency_symbol = (profile or {}).get("currency", "")
+    if price and currency_symbol and not _has_currency_marker(price):
+        price = f"{currency_symbol}{price}"
     if price and not re.search(r"[$€£¥￥]", price) and (profile or {}).get("name") in ("jd", "taobao", "tmall", "1688", "suning", "vip"):
         price = f"¥{price}"  # 国内平台币种符号常被拆进图标字体/独立 span，纯数字价格补 ¥
 
@@ -1120,6 +1307,10 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     if not brand:
         brand = node.get("brand", {}).get("name") if isinstance(node.get("brand"), dict) else (node.get("brand") or "")
     seller, official_store = _extract_seller(b["seller"], b["brand"])
+    if not seller and js_seller:
+        seller = js_seller[:80]  # 乐天店铺名在内嵌 JSON 的 shopName（DOM 无稳定店名节点）
+        if _OFFICIAL_PAT.search(js_seller):
+            official_store = True
     if not seller and (profile or {}).get("seller_url_regex"):
         # Shopee 等店铺名是哈希类名：从店铺链接 slug 提取（跳过类目链接）
         for m in re.finditer(profile["seller_url_regex"], html):
@@ -1131,11 +1322,11 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
         official_store = profile["official_marker"] in html  # Shopee Mall 官方店徽章节点
 
     # 属性锚点正则取名（Walmart Atomic 设计系统无稳定类名：品牌/卖家/价格在 data-* 锚点文本里）
-    for field, pattern in ((profile or {}).get("field_regex") or {}).items():
+    for field, pattern in field_patterns.items():
         m = re.search(pattern, html, re.I)
         if not m:
             continue
-        val = unescape(m.group(1)).strip()
+        val = unescape(_join_groups(m)).strip()
         if field == "brand" and not brand:
             brand = _parse_brand(val)
         elif field == "seller" and not seller:
@@ -1143,7 +1334,7 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
             if _OFFICIAL_PAT.search(val):
                 official_store = True
         elif field == "price" and not price:
-            price = _clean_price(val)
+            price = _clean_price(val) or val
 
     description = " ".join(b["desc"]) if b["desc"] else (node.get("description") or parser.meta.get("og:description") or "")
     # 无五点说明的平台（Shopee/eBay 等）：描述里的 • 条目可拆成要点
@@ -1164,14 +1355,25 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
                 break
 
     image = node.get("image")
+    json_images = image if isinstance(image, list) else ([image] if isinstance(image, str) else [])
+    json_images = [u for u in json_images if isinstance(u, str)]
     parser._cur_el = ("", "")
-    parser._primary_now = False
-    if isinstance(image, str):
-        parser._push_image(image)
-    elif isinstance(image, list):
-        for img in reversed(image[:3]):
-            if isinstance(img, str):
-                parser._push_image(img)
+    parser._stack = []
+    if (profile or {}).get("name") in ("rakuten", "coupang", "lazada", "mercari"):
+        # 这四个平台 DOM 画廊多是本地占位图（_files/），商品图集主要来自 JSON-LD 与 itemprop，
+        # 全部按商品图收集（优先在前）
+        parser._primary_now = True
+        for u in json_images:
+            parser._push_image(urljoin(parser.base_url, u))
+        for u in parser.itemprop.get("image", []):
+            parser._push_image(urljoin(parser.base_url, u))
+        if not parser.images and parser.meta.get("og:image"):
+            parser._push_image(urljoin(parser.base_url, parser.meta["og:image"]))
+        parser._primary_now = False
+    else:
+        parser._primary_now = False
+        for img in reversed(json_images[:3]):
+            parser._push_image(urljoin(parser.base_url, img))
 
     page_source = b["page"] if parser.seen_content_region else parser.text_parts
     page_text = _filter_chrome(" ".join(_dedup_keep_order(page_source)))[:3000]

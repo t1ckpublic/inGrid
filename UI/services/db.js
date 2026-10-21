@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var PLATFORMS = ['Amazon', 'eBay', 'Shopee', 'Lazada', 'Shopify', 'Temu', 'Walmart', 'Taobao', 'Tmall', 'JD'];
+  var PLATFORMS = ['Amazon', 'eBay', 'Shopee', 'Lazada', 'Shopify', 'Temu', 'Walmart', 'AliExpress', 'Etsy', 'Rakuten', 'Mercari', 'Coupang', 'Taobao', 'Tmall', 'JD'];
 
   var SEVERITY_ORDER = { Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4 };
   function severityRank(sev) { return SEVERITY_ORDER[sev] != null ? SEVERITY_ORDER[sev] : 5; }
