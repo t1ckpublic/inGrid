@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, File, Form, Request, UploadFile
+from fastapi import FastAPI, HTTPException, File, Form, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
@@ -128,6 +128,58 @@ def health() -> dict[str, Any]:
         "llm": {"configured": llm.llm_configured(db.get_settings())},
         "knowledgeBase": rag.knowledge_stats(),
         "time": int(time.time()),
+    }
+
+
+# ---------------- Token 计量 ----------------
+
+_METRIC_RANGES = {"24h": 24 * 3600, "7d": 7 * 86400, "30d": 30 * 86400}
+
+
+@app.get("/api/metrics/token-usage")
+def token_usage_metrics(span_key: str = Query(default="24h", alias="range")) -> dict[str, Any]:
+    """按模型聚合 token 消耗。24h 走小时桶，7d/30d 走日桶（均为本地时区）。
+
+    数据来自 llm.chat 的 usage 埋点（token_usage 表）；没有任何记录时
+    models 为空数组，前端据此显示空状态而不是假数据。
+    """
+    span = _METRIC_RANGES.get(span_key, _METRIC_RANGES["24h"])
+    now_s = int(time.time())
+    rows = db.token_usage_since((now_s - span) * 1000)
+
+    hourly = span_key == "24h"
+    n_buckets = 24 if hourly else (7 if span_key == "7d" else 30)
+    buckets: list[dict] = []
+    for i in range(n_buckets - 1, -1, -1):
+        lt = time.localtime(now_s - i * (3600 if hourly else 86400))
+        key = time.strftime("%Y-%m-%d %H", lt) if hourly else time.strftime("%Y-%m-%d", lt)
+        label = time.strftime("%H:00", lt) if hourly else f"{lt.tm_mon}/{lt.tm_mday}"
+        buckets.append({"key": key, "time": label, "values": {}})
+
+    index = {b["key"]: b for b in buckets}
+    totals: dict[str, int] = {}
+    by_kind = {"text": 0, "vision": 0}
+    for r in rows:
+        lt = time.localtime(r["ts"] / 1000)
+        key = time.strftime("%Y-%m-%d %H", lt) if hourly else time.strftime("%Y-%m-%d", lt)
+        bucket = index.get(key)
+        if bucket is None:
+            continue
+        model, value = r["model"], int(r["total_tokens"])
+        bucket["values"][model] = bucket["values"].get(model, 0) + value
+        totals[model] = totals.get(model, 0) + value
+        if r["kind"] in by_kind:
+            by_kind[r["kind"]] += value
+
+    return {
+        "range": span_key,
+        "bucket": "hour" if hourly else "day",
+        "models": sorted(totals, key=lambda m: -totals[m]),
+        "points": [{"time": b["time"], "values": b["values"]} for b in buckets],
+        "totalsByModel": totals,
+        "grandTotal": sum(totals.values()),
+        "calls": len(rows),
+        "byKind": by_kind,
     }
 
 

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard · inGrid</title>
+    <link rel="icon" type="image/png" href="../img/icon-black.png" media="(prefers-color-scheme: light)">
+    <link rel="icon" type="image/png" href="../img/icon-white.png" media="(prefers-color-scheme: dark)">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist-mono@5/index.css">
+    <link rel="stylesheet" href="../css/app.css">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.1/dist/index.global.js"></script>
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+    <style type="text/tailwindcss">
+  @theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --radius-sm: var(--radius-sm);
+    --radius-md: var(--radius-md);
+    --radius-lg: var(--radius-lg);
+  }
+  @layer base {
+    body { background: var(--background); color: var(--foreground); }
+    td, th { @apply break-words; }
+    th { @apply whitespace-nowrap; }
+  }
+    </style>
+    <style>
+      /* ---- Dashboard 专属（图表 / 卡片网格），颜色一律走 Nerv token ---- */
+      .dash-grid { display: grid; gap: var(--space-4, 1rem); grid-template-columns: 1fr; align-items: start; }
+      .dash-grid > .card { min-width: 0; }
+      /* overflow-y:auto 会让 overflow-x 一并计算为 auto，任一像素溢出就冒出横向滚动条；显式关掉 */
+      #active-tasks { max-height: 24rem; overflow: hidden auto; }
+      @media (min-width: 1100px) {
+        .dash-grid-2 { grid-template-columns: 1.7fr 1fr; }
+        .dash-grid-half { grid-template-columns: 1fr 1fr; }
+        /* 同行卡片同高，内容区弹性填满，列表内部滚动 —— 不留空白 */
+        .dash-grid-2 > .card, .dash-grid-half > .card {
+          height: 28rem; display: flex; flex-direction: column;
+        }
+        .dash-grid-2 > .card > .hr, .dash-grid-half > .card > .hr { flex: none; }
+        #token-chart { flex: 1; min-height: 0; }
+        #token-totals { flex: none; }
+        #active-tasks { flex: 1; min-height: 0; max-height: none; overflow: hidden auto; }
+        #recent-tasks { flex: 1; min-height: 0; overflow-y: auto; }
+        #recent-issues { flex: 1; min-height: 0; overflow-y: auto; }
+      }
+      .stat-grid { display: grid; gap: var(--space-4, 1rem); grid-template-columns: repeat(2, 1fr); }
+      @media (min-width: 1100px) { .stat-grid { grid-template-columns: repeat(4, 1fr); } }
+
+      /* 空状态 / 加载态：虚线框必须撑满容器，否则卡片底部（或右侧）留下大片空白。
+         注意不要给它设 min-height —— 卡片高度是固定的，撑过头反而会溢出出滚动条 */
+      .tk-chart-wrap > .empty, #recent-tasks > .empty { height: 100%; }
+      /* 多列网格里的空状态横跨整行，而不是只挤在首列（1/4 或 1/3 宽） */
+      #stat-cards > .empty, #system-status > .empty { grid-column: 1 / -1; }
+      /* 无模型数据时汇总区整体不占位，图表下方的虚线框才能贴到卡片底部 */
+      #token-totals:empty { display: none; }
+
+      .segmented { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.6); background: color-mix(in srgb, var(--muted) 55%, var(--background)); }
+      .segmented button { border: 0; background: transparent; color: var(--color-text-muted); font: inherit; font-size: 0.78rem; padding: 0.28rem 0.7rem; border-radius: calc(var(--radius) * 0.45); cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
+      .segmented button:hover { color: var(--foreground); }
+      .segmented button.active { background: var(--primary); color: var(--primary-foreground); }
+
+      .tk-chart-wrap { position: relative; }
+      /* 撑满容器而不是按 viewBox 宽高比反推高度：容器一旦变宽（如折叠侧栏），
+         反推出来的高度会超过容器、压到下方的模型汇总卡上 */
+      .tk-chart-wrap > svg { display: block; width: 100%; height: 100%; }
+      .tk-chart-wrap .empty svg { width: 2rem; height: 2rem; }
+      .tk-tip { position: absolute; pointer-events: none; opacity: 0; transition: opacity 0.12s ease; background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.5); box-shadow: var(--shadow-lg); padding: 0.5rem 0.65rem; font-size: 0.75rem; min-width: 10.5rem; z-index: 5; }
+      .tk-tip.show { opacity: 1; }
+      .tk-tip .tt-row { display: flex; align-items: center; gap: 0.45rem; font-family: var(--font-mono); font-size: 0.72rem; line-height: 1.7; }
+      .tk-tip .tt-dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; flex: none; }
+      .tk-tip .tt-name { color: var(--color-text-muted); width: 6.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tk-tip .tt-val { margin-left: auto; font-weight: 600; }
+      .tk-tip .tt-head { display: flex; justify-content: space-between; gap: 1rem; font-family: var(--font-mono); font-size: 0.72rem; margin-bottom: 0.25rem; }
+      .tk-tip .tt-total { font-weight: 700; }
+      .tk-tip .tt-time { color: var(--color-text-muted); }
+
+      /* 自适应列宽：模型数量不定，固定 5 列会在末尾留空列或产生孤行 */
+      .model-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 0.5rem; margin-top: 0.75rem; }
+      .model-total { min-width: 0; border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.55); background: color-mix(in srgb, var(--muted) 35%, var(--background)); padding: 0.45rem 0.6rem; }
+      .model-total .mt-name { display: flex; align-items: center; gap: 0.4rem; min-width: 0; font-size: 0.68rem; color: var(--color-text-muted); white-space: nowrap; }
+      .model-total .mt-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .model-total .mt-dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; flex: none; }
+      .model-total .mt-val { font-family: var(--font-mono); font-size: 0.86rem; font-weight: 600; margin-top: 0.2rem; }
+      .model-total.grand { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); background: color-mix(in srgb, var(--primary) 10%, var(--background)); }
+      .model-total.grand .mt-name, .model-total.grand .mt-val { color: var(--primary); }
+
+      /* 活跃任务：○─○─○ 阶段圆点（无文字、无止境横向溢出） */
+      .stage-row { display: flex; align-items: center; gap: var(--space-2); margin-top: 0.55rem; }
+      .stage-dots { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; }
+      .stage-dots .sd { width: 0.5rem; height: 0.5rem; border-radius: 999px; flex: none; background: color-mix(in srgb, var(--muted) 85%, var(--background)); box-shadow: inset 0 0 0 1px var(--color-border); }
+      .stage-dots .sd.done { background: color-mix(in srgb, var(--state-success) 75%, var(--muted)); box-shadow: none; }
+      .stage-dots .sd.now { background: var(--primary); box-shadow: none; animation: pulse 1.2s ease-in-out infinite; }
+      .stage-dots .sd.err { background: var(--state-error); box-shadow: none; }
+      /* 连接线可收缩到 0，圆点之间仍有 2px 间隙，因此永不产生横向滚动 */
+      .stage-dots .sd-line { flex: 1 1 auto; min-width: 0; height: 2px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 85%, var(--background)); }
+      .stage-dots .sd-line.done { background: color-mix(in srgb, var(--state-success) 75%, var(--muted)); }
+
+      /* min-width:0 必须逐层给：grid 项与 flex 项默认 min-width:auto，
+         否则 .truncate(nowrap) 的文字会按整串宽度撑开列，内容顶到卡片外面去 */
+      .task-item { min-width: 0; border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.55); background: color-mix(in srgb, var(--muted) 25%, var(--background)); padding: 0.6rem 0.7rem; transition: background-color 0.15s ease; }
+      .task-item .cell-title { min-width: 0; }
+      /* 平台标签保持自身宽度，让标题去吸收压缩；极端窄时裁掉而不是顶破卡片 */
+      .task-item .tag { flex: none; overflow: hidden; }
+      .task-item:hover { background: color-mix(in srgb, var(--muted) 45%, var(--background)); }
+
+      .svc-grid { display: grid; gap: 0.65rem; grid-template-columns: 1fr; }
+      @media (min-width: 640px) { .svc-grid { grid-template-columns: repeat(2, 1fr); } }
+      @media (min-width: 1100px) { .svc-grid { grid-template-columns: repeat(3, 1fr); } }
+      .svc { border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.55); background: color-mix(in srgb, var(--muted) 25%, var(--background)); padding: 0.6rem 0.7rem; }
+      .svc .svc-dot { width: 0.45rem; height: 0.45rem; border-radius: 999px; flex: none; }
+      .svc-ok .svc-dot { background: var(--state-success); }
+      .svc-warn .svc-dot { background: var(--state-warning); animation: pulse 1.2s ease-in-out infinite; }
+      .svc-down .svc-dot { background: var(--state-error); }
+
+      .cat-bar { height: 0.4rem; border-radius: 999px; background: color-mix(in srgb, var(--muted) 70%, var(--background)); overflow: hidden; }
+      .cat-bar > span { display: block; height: 100%; border-radius: 999px; }
+    </style>
+</head>
+<body class="min-h-screen font-sans antialiased">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img class="brand-logo" src="../img/icon-black.png" alt="inGrid" width="32" height="32">
+        <img class="brand-logo brand-logo-inverse" src="../img/icon-white.png" alt="" aria-hidden="true" width="32" height="32">
+        <span class="brand-copy"><strong>inGrid</strong></span>
+      </div>
+      <nav class="nav">
+        <a class="nav-link" href="dashboard.html" data-nav-key="dashboard"><i class="ic" data-lucide="layout-dashboard"></i> <span data-i18n="Dashboard">Dashboard</span></a>
+        <a class="nav-link" href="search.html" data-nav-key="new"><i class="ic" data-lucide="plus-circle"></i> <span data-i18n="New">New</span></a>
+        <a class="nav-link" href="projects.html" data-nav-key="projects"><i class="ic" data-lucide="activity"></i> <span data-i18n="Projects">Projects</span></a>
+        <a class="nav-link" href="reports.html" data-nav-key="reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <a class="nav-link" href="settings.html" data-nav-key="settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
+      </nav>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Collapse sidebar"><i class="ic" data-lucide="panel-left"></i></button>
+          <div class="search-input topbar-search">
+            <span class="lead"><i class="ic" data-lucide="search"></i></span>
+            <input class="input" id="global-search" type="search" autocomplete="off" placeholder="Search review records" data-i18n-ph="Search review records">
+          </div>
+        </div>
+        <div class="topbar-actions"></div>
+      </header>
+      <div class="content">
+        <div class="page-head">
+          <h1 data-i18n="Dashboard">Dashboard</h1>
+          <span data-i18n="Operations at a glance — tasks, token usage, findings and system health">运营总览 — 任务、Token 用量、合规发现与系统健康</span>
+        </div>
+
+        <!-- 顶部统计卡 -->
+        <div class="stat-grid" id="stat-cards" aria-live="polite"></div>
+
+        <!-- Token 用量 + 活跃任务 -->
+        <div class="dash-grid dash-grid-2">
+          <div class="card">
+            <div class="card-head">
+              <div class="stack">
+                <span class="meta" data-i18n="Token Usage">Token Usage</span>
+                <span class="section-title" data-i18n="Token consumption by model">按模型拆分的 Token 消耗</span>
+              </div>
+              <div class="segmented" id="token-range">
+                <button type="button" data-range="24h" class="active">24h</button>
+                <button type="button" data-range="7d">7d</button>
+                <button type="button" data-range="30d">30d</button>
+              </div>
+            </div>
+            <hr class="hr">
+            <div class="tk-chart-wrap" id="token-chart"></div>
+            <div class="model-totals" id="token-totals"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="stack">
+                <span class="meta" data-i18n="Active Tasks">Active Tasks</span>
+                <span class="section-title" data-i18n="Running pipelines">进行中的流水线</span>
+              </div>
+              <span class="meta" id="active-count"></span>
+            </div>
+            <hr class="hr">
+            <div class="stack" id="active-tasks" style="gap:0.6rem"></div>
+          </div>
+        </div>
+
+        <!-- 任务概览 + 问题发现 -->
+        <div class="dash-grid dash-grid-half">
+          <div class="card">
+            <div class="card-head">
+              <div class="stack">
+                <span class="meta" data-i18n="Task Overview">Task Overview</span>
+                <span class="section-title" data-i18n="Status distribution and recent scans">状态分布与最近扫描</span>
+              </div>
+              <span class="meta" id="overview-count"></span>
+            </div>
+            <hr class="hr">
+            <div id="status-dist" class="stat-grid" style="grid-template-columns:repeat(2,1fr)"></div>
+            <div id="recent-tasks" style="margin-top:0.75rem"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="stack">
+                <span class="meta" data-i18n="Issues Found">Issues Found</span>
+                <span class="section-title" data-i18n="Compliance findings by severity and rule">按严重程度与规则统计合规发现</span>
+              </div>
+              <span class="meta" id="issues-count"></span>
+            </div>
+            <hr class="hr">
+            <div id="severity-cards" class="stat-grid" style="grid-template-columns:repeat(3,1fr)"></div>
+            <div id="issue-cats" class="stack" style="gap:0.55rem;margin-top:0.85rem"></div>
+            <div id="recent-issues" class="stack" style="gap:0.55rem;margin-top:0.85rem"></div>
+          </div>
+        </div>
+
+        <!-- 系统状态 -->
+        <div class="card">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta" data-i18n="System Status">System Status</span>
+              <span class="section-title" data-i18n="Engine, model and knowledge base health">引擎、模型与知识库健康度</span>
+            </div>
+            <span class="meta" id="system-meta"></span>
+          </div>
+          <hr class="hr">
+          <div class="svc-grid" id="system-status"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../services/db.js"></script>
+  <script src="../services/scanService.js"></script>
+  <script src="../services/productService.js"></script>
+  <script src="../services/reportService.js"></script>
+  <script src="../services/settingsService.js"></script>
+  <script src="../js/i18n.js"></script>
+  <script src="../js/common.js"></script>
+  <script src="../js/dashboard.js"></script>
+  <script>lucide.createIcons();</script>
+</body>
+</html>

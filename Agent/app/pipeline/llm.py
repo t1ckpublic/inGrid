@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from . import rag
+from .. import db
 
 log = logging.getLogger("llm")
 
@@ -43,13 +44,30 @@ def _endpoint(settings: dict, path: str) -> str:
     return f"{base}{path}"
 
 
-def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_tokens: int = 4096, retries: int = 2) -> str:
+def _record_usage(usage: Any, model: str, kind: str, source: str) -> None:
+    """把响应里的 usage 落库；没有 usage 字段（部分兼容端点不返回）就跳过。"""
+    if not isinstance(usage, dict):
+        return
+    try:
+        prompt = int(usage.get("prompt_tokens") or 0)
+        completion = int(usage.get("completion_tokens") or 0)
+        total = int(usage.get("total_tokens") or (prompt + completion))
+        db.record_token_usage(model, kind, source, prompt, completion, total)
+    except Exception as exc:  # 计量绝不阻断审查
+        log.warning("token usage metering skipped: %s", exc)
+
+
+def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_tokens: int = 4096, retries: int = 2,
+         kind: str = "text", source: str = "chat") -> str:
     """调用 OpenAI 兼容 chat completions，返回文本内容。
 
     推理型模型（如 DeepSeek R 系）reasoning 与 content 共享 max_tokens，
     复杂任务需调大 max_tokens，否则 content 会被推理耗尽为空。
     网络抖动（DNS/连接/读超时）与限流/服务端错误（429/5xx）自动重试；
     其它 HTTP 错误（401/403/404 等凭据或路径问题）立即抛出，重试无意义。
+
+    计量：成功响应若带 usage 字段，按 kind（text/vision）与 source（调用场景）
+    落库到 token_usage 表，供仪表盘统计；计量失败不影响主流程。
 
     无状态保证：每次调用都是独立的 stateless HTTP 请求，绝不维护或复用跨
     商品 / 跨任务的对话历史。所有调用方（adjudicate_findings / llm_review /
@@ -70,6 +88,7 @@ def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_token
                 resp = client.post(_endpoint(settings, "/chat/completions"), json=payload, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
+            _record_usage(data.get("usage"), payload["model"], kind, source)
             return data["choices"][0]["message"]["content"]
         except httpx.HTTPStatusError as exc:
             # 429 限流 / 5xx 服务端故障值得重试；4xx 其它错误是请求本身的问题
@@ -207,7 +226,7 @@ def adjudicate_findings(
     ]
     try:
         # 判决任务推理量大：推理型模型 reasoning 与输出共享额度，需更大 max_tokens
-        raw = chat(messages, settings, max_tokens=8192)
+        raw = chat(messages, settings, max_tokens=8192, source="adjudicate")
     except (httpx.HTTPError, KeyError, json.JSONDecodeError) as exc:
         log.warning("adjudicate LLM call failed: %s: %s", type(exc).__name__, exc)
         return None
@@ -271,7 +290,7 @@ def rewrite_listing(data: dict, findings: list[dict], platform: str, settings: d
     ]
     try:
         # 改写任务输出长：同样给足推理+输出额度
-        raw = chat(messages, settings, max_tokens=8192)
+        raw = chat(messages, settings, max_tokens=8192, source="rewrite")
     except (httpx.HTTPError, KeyError, json.JSONDecodeError) as exc:
         log.warning("rewrite LLM call failed: %s: %s", type(exc).__name__, exc)
         return None
@@ -308,7 +327,7 @@ def llm_review(texts: dict[str, str], platform: str, settings: dict, make_id) ->
         {"role": "user", "content": f"目标平台：{platform or 'Amazon（默认美国站）'}\n\n【待审查文案】\n{joined}"},
     ]
     try:
-        raw = chat(messages, settings)
+        raw = chat(messages, settings, source="review")
     except (httpx.HTTPError, KeyError, json.JSONDecodeError):
         return []
 

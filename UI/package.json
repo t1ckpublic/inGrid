@@ -1,0 +1,12 @@
+{
+  "name": "ingrid-console-ui",
+  "private": true,
+  "version": "1.0.0",
+  "description": "inGrid Web console (static pages). Dev server is only for local preview; production serving is nginx via docker compose.",
+  "scripts": {
+    "dev": "vite"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

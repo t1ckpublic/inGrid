@@ -36,8 +36,19 @@ with _lock:
             id INTEGER PRIMARY KEY CHECK (id = 1),
             data TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS token_usage (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts INTEGER NOT NULL,
+            model TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            source TEXT NOT NULL,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            completion_tokens INTEGER NOT NULL DEFAULT 0,
+            total_tokens INTEGER NOT NULL DEFAULT 0
+        );
         CREATE INDEX IF NOT EXISTS idx_products_task ON products(task_id);
         CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(task_id);
+        CREATE INDEX IF NOT EXISTS idx_token_usage_ts ON token_usage(ts);
         """
     )
     _conn.commit()
@@ -207,6 +218,32 @@ def find_finding(finding_id: str) -> dict | None:
     return _load(row["data"]) if row else None
 
 
+# ---------------- token 用量计量 ----------------
+
+def record_token_usage(model: str, kind: str, source: str,
+                       prompt_tokens: int, completion_tokens: int, total_tokens: int) -> None:
+    """记录一次模型调用的 token 消耗。计量失败绝不抛出，以免影响审查流水线。"""
+    with _lock:
+        _conn.execute(
+            "INSERT INTO token_usage (ts, model, kind, source, prompt_tokens, completion_tokens, total_tokens)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (now_ms(), model or "unknown", kind, source,
+             int(prompt_tokens or 0), int(completion_tokens or 0), int(total_tokens or 0)),
+        )
+        _conn.commit()
+
+
+def token_usage_since(since_ms: int) -> list[dict]:
+    """返回 since_ms 以来的全部计量记录（按时间升序）。"""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT ts, model, kind, source, prompt_tokens, completion_tokens, total_tokens"
+            " FROM token_usage WHERE ts >= ? ORDER BY ts ASC",
+            (since_ms,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 # ---------------- settings ----------------
 
 DEFAULT_SETTINGS = {
@@ -223,18 +260,27 @@ def get_settings() -> dict:
 
     with _lock:
         row = _conn.execute("SELECT data FROM settings WHERE id = 1").fetchone()
-    settings = _load(row["data"]) if row else json.loads(json.dumps(DEFAULT_SETTINGS))
-    # 旧记录没有 vision 段：绝不借用文本模型的凭据
-    vision = settings.setdefault("vision", {})
-    for key, val in DEFAULT_SETTINGS["vision"].items():
-        vision.setdefault(key, val)
+    if row:
+        # 用户在 UI 中显式保存过：环境变量只补齐空字段，绝不覆盖用户的选择
+        settings = _load(row["data"])
+        vision = settings.setdefault("vision", {})
+        for key, val in DEFAULT_SETTINGS["vision"].items():
+            vision.setdefault(key, val)
+        for key, val in ENV_VISION.items():
+            if val and not vision.get(key):
+                vision[key] = val
+        for key, val in ENV_LLM.items():
+            if val and not settings.get("llm", {}).get(key):
+                settings.setdefault("llm", {})[key] = val
+        return settings
+    # 从未保存过设置：环境变量覆盖默认值（README 文档化的 docker 启动方式）
+    settings = json.loads(json.dumps(DEFAULT_SETTINGS))
     for key, val in ENV_VISION.items():
-        if val and not vision.get(key):
-            vision[key] = val
-    # 环境变量优先补充 LLM 凭据（不覆盖用户在 UI 中显式保存的值）
+        if val:
+            settings["vision"][key] = val
     for key, val in ENV_LLM.items():
-        if val and not settings.get("llm", {}).get(key):
-            settings.setdefault("llm", {})[key] = val
+        if val:
+            settings["llm"][key] = val
     return settings
 
 

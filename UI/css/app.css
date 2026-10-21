@@ -35,7 +35,8 @@
   --input: rgb(229, 229, 229);
   --ring: rgb(163, 163, 163);
   --chart-1: rgb(83, 58, 253);
-  --chart-2: rgb(89, 56, 255);
+  /* chart-2 原为 rgb(89,56,255)，与 chart-1 几乎同色（曲线不可分辨）；改用设计源里 chart-1 的红 */
+  --chart-2: rgb(234, 52, 58);
   --chart-3: rgb(37, 120, 206);
   --chart-4: rgb(176, 46, 210);
   --chart-5: rgb(16, 132, 130);
@@ -90,7 +91,7 @@
   --input: rgb(255 255 255 / 0.15);
   --ring: rgb(115, 115, 115);
   --chart-1: rgb(83, 58, 253);
-  --chart-2: rgb(89, 56, 255);
+  --chart-2: rgb(234, 52, 58);
   --chart-3: rgb(148, 189, 255);
   --chart-4: rgb(224, 112, 255);
   --chart-5: rgb(219, 244, 255);
@@ -610,6 +611,9 @@ html.dark .brand-logo-inverse { display: block; }
 .empty {
   display: grid;
   place-items: center;
+  /* 撑高容器时（卡片固定高、空状态 height:100%），行会被 align-content 拉散，
+     图标和文字被推到上下两端；居中让两者保持恒定的间距。 */
+  align-content: center;
   gap: var(--space-3);
   padding: var(--space-6);
   text-align: center;

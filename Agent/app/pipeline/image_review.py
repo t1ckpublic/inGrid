@@ -123,7 +123,9 @@ def configured(settings: dict, section: str = "vision") -> bool:
 
 def _model_chat(messages: list[dict], settings: dict, section: str) -> str:
     # 只复用 HTTP 传输层；视觉审查绝不回退到文本模型
-    return llm.chat(messages, {"llm": dict(settings[section])}, timeout=MODEL_TIMEOUT, max_tokens=4096, retries=0)
+    kind = "vision" if section == "vision" else "text"
+    return llm.chat(messages, {"llm": dict(settings[section])}, timeout=MODEL_TIMEOUT, max_tokens=4096,
+                    retries=0, kind=kind, source="image-review")
 
 
 def safe_error(exc: Exception) -> str:
