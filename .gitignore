@@ -11,6 +11,7 @@ trae-library/
 up.bat
 todo.md
 example/
+Improvement.md
 
 # ============ 日志与临时文件 ============
 *.log

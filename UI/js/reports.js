@@ -100,6 +100,12 @@
 
   function init() {
     ui.setActiveNav('reports');
+
+    /* 顶栏搜索跳转过来时带上 ?q=，直接作为初始筛选 */
+    var initial = '';
+    try { initial = new URLSearchParams(window.location.search).get('q') || ''; } catch (e) {}
+    if (initial) { state.q = initial; el('q').value = initial; }
+
     load();
 
     el('q').addEventListener('input', function () { state.q = this.value; render(); });

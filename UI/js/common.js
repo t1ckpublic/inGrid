@@ -155,6 +155,28 @@
     if (window.lucide) lucide.createIcons();
   }
 
+  /* ---- 顶栏搜索（审查记录） ---- */
+  function initGlobalSearch() {
+    var input = document.getElementById('global-search');
+    if (!input) return;
+    var q = '';
+    try { q = new URLSearchParams(window.location.search).get('q') || ''; } catch (e) {}
+    if (q) input.value = q;
+    input.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      var value = input.value.trim();
+      var local = document.getElementById('q');
+      /* 报告页：直接驱动页内筛选，不刷新 */
+      if (local) {
+        local.value = value;
+        local.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+      window.location.href = 'reports.html' + (value ? '?q=' + encodeURIComponent(value) : '');
+    });
+  }
+
   /* ---- Sidebar collapse ---- */
   var SIDEBAR_KEY = 'ccs-sidebar-collapsed';
 
@@ -190,4 +212,5 @@
   initTheme();
   injectThemeToggle();
   initSidebar();
+  initGlobalSearch();
 })();

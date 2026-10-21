@@ -1,4 +1,28 @@
-# inGrid · 跨境电商多语种合规审查平台
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/icon/icon-white.png">
+  <img src="images/icon/icon-black.png" alt="inGrid" width="300">
+</picture>
+
+
+
+
+![BRICS2026-ST-143](https://img.shields.io/badge/BRICS2026--ST--143-AI%20%2B%20Application%20Innovation%20and%20Security%20Design-c8102e)
+![Zero Credentials](https://img.shields.io/badge/runs%20with-zero%20credentials-2ea44f)
+![Docker](https://img.shields.io/badge/docker%20compose-up-2496ED?logo=docker&logoColor=white)
+
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
+![RapidOCR](https://img.shields.io/badge/OCR-RapidOCR%20ONNX-5C3EE8)
+![LLM](https://img.shields.io/badge/LLM-OpenAI%20Compatible-412991?logo=openai&logoColor=white)
+![RAG](https://img.shields.io/badge/RAG-BM25-6f42c1)
+![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-f7df1e?logo=javascript&logoColor=black)
+![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)
+![Nginx](https://img.shields.io/badge/Nginx-1.27-009639?logo=nginx&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-persistent-003B57?logo=sqlite&logoColor=white)
+
+</div>
 
 > **参赛项目** · 2026「一带一路」暨金砖国家技能发展与技术创新大赛
 > （2026 BRICS Competition of Skills Development and Technology Innovation / BRICS Future Skills & Tech Challenge）
@@ -184,8 +208,9 @@ bun UI/tests/image-review.test.js        # 前端控制器
 
 ```
 ├── Agent/           审查服务（FastAPI）：pipeline 流水线 / references 法规知识库 / tests
-├── UI/              静态控制台（原生 HTML/JS + nginx）：pages / services / js / css / demo
+├── UI/              静态控制台（原生 HTML/JS + nginx）：pages / services / js / css / demo / img
 ├── extension/       Chrome MV3 扩展：页面直送
+├── images/          品牌图标（icon-black / icon-white，README 与 UI 共用）
 ├── .traces/          工作留痕（每轮改动的程序修改 / 功能新增 / 验证记录）
 ├── docker-compose.yml
 └── README.md

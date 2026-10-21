@@ -24,6 +24,7 @@
     'Storage': '存储',
     'Provider': '服务商',
     'Cross-border Ecommerce': '跨境电商',
+    'Search review records': '搜索审查记录',
     /* topbar */
     'Launch and monitor compliance scans': '发起并监控合规扫描',
     'Browse and manage scan reports': '浏览与管理扫描报告',
