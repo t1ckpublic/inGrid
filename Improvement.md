@@ -1,8 +1,6 @@
 # 关于新建
-1. 完成对rakuten.co.jp、lazada.com、jp.mercari.com、coupang.com的适配
-2. 注意Mercari是二手平台，规则匹配没有那么严格
-3. 注意Rakuten页面是高度商家自定义，所以我下载了三张不同的页面以作分析
-4. 浏览器插件没有对Mercari匹配，修复
+1. 完成对flipkart.com、allegro、mercadolibre.com、otto、zalando的适配
+
 
 # 关于项目
 1. 

@@ -1,7 +1,7 @@
 """页面抓取与商品信息抽取（纯 stdlib 解析，无 bs4 依赖）。
 
 按平台（Amazon / eBay / Shopee / Lazada / Walmart / Temu / AliExpress / Etsy / Rakuten / Mercari /
-Coupang / Shopify / 京东 / 淘宝 / 天猫 / 1688 / 苏宁 / 唯品会）适配真实页面结构：
+Coupang / Flipkart / Allegro / MercadoLibre / OTTO / Zalando / Shopify / 京东 / 淘宝 / 天猫 / 1688 / 苏宁 / 唯品会）适配真实页面结构：
 - 平台专属的标题 / 价格 / 五点 / 描述 / 品牌 / 图片选择器；哈希类名（淘宝/天猫 CSS Module）用前缀匹配
 - 无"五点说明"的平台用参数对（品牌：苹果）或描述里的 • 条目兜底
 - page_text 限定在商品内容区域，并过滤网页模板（导航/客服/页脚）噪声，
@@ -352,6 +352,65 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "content_ids": ["J-mer-ImgReview", "J-detail-all-block", "M-productInfo", "dc-img-detail"],
         "link_patterns": ["detail.vip.com"],
     },
+    # Flipkart（flipkart.com，全 CSS Module 哈希类名）：商品名/品牌/图集以 JSON-LD Product 为准
+    # （h1 带「... more」尾巴，页面又夹带大量推荐位价格，首个 ₹ 常是推荐位划线价）；
+    # 真实商品图在 rukmini1/rukminim2 的 /image/<宽>/<高>/ 路径，DOM srcset 里塞满推荐位商品图 → 只取 JSON-LD
+    {
+        "name": "flipkart",
+        "hosts": ["flipkart."],
+        "field_regex": {"price": r'"offers"\s*:\s*[\[{][\s\S]{0,200}?"price"\s*:\s*"?(\d+(?:[.,]\d+)*)"?'},
+        "image_skip_dom": True,
+        "currency": "₹",
+        "link_patterns": ["/p/"],
+    },
+    # Allegro（allegro.pl，波兰站）：商品名/品牌/图集在 JSON-LD Product；
+    # 价格/卖家在内嵌 JSON（"priceString":"245,00 zł" / "sellerName"）；
+    # 商品图集在内嵌 JSON 的 "images":[{"url":...}]（DOM 里几乎全是推荐位商品图）→ 只取 JSON 图集
+    {
+        "name": "allegro",
+        "hosts": ["allegro."],
+        "field_regex": {
+            "price": r'"priceString"\s*:\s*"([^"]{1,20})"',
+            "seller": r'"sellerName"\s*:\s*"([^"]{1,60})"',
+        },
+        "js_data": {"gallery": "images"},
+        "image_skip_dom": True,
+        "currency": "zł",
+        "link_patterns": ["/oferta/", "/produkt/"],
+    },
+    # MercadoLibre（mercadolibre.* / mercadolivre.*，拉美）：商品名/品牌在 JSON-LD，主价在 <meta itemprop="price">；
+    # 商品图集在画廊 figure 的 data-zoom（D_NQ_NP_2X_<id>-F.webp，去 2X 换 -O 即原图）；
+    # 卖家在内嵌 JSON 的 "seller_name"，官方店文案是「Tienda oficial」
+    {
+        "name": "mercadolibre",
+        "hosts": ["mercadolibre.", "mercadolivre."],
+        "title_classes": ["ui-pdp-title"],
+        "image_attr_urls": ["data-zoom"],
+        "field_regex": {"seller": r'"seller_name"\s*:\s*"([^"]{1,60})"'},
+        "official_marker": "Tienda oficial",
+        "currency": "MX$",
+        "link_patterns": ["/p/", "/ML"],
+    },
+    # OTTO（otto.de，德国）：商品名/品牌/图集在 JSON-LD Product（首个 h1 是 Shadow DOM 样式噪声）；
+    # 价格在 .js_pdp_price__retail-price__value_original（74,43 €）；页面其它 i.otto.de 图是推荐位
+    {
+        "name": "otto",
+        "hosts": ["otto."],
+        "field_regex": {"price": r"retail-price__value_original[^>]*>([^<]{1,20})<"},
+        "image_skip_dom": True,
+        "currency": "€",
+        "link_patterns": ["/p/"],
+    },
+    # Zalando（zalando.*，欧洲，Next.js）：商品名/品牌/图集在 JSON-LD ProductGroup；
+    # 价格在 data-testid="pdp-price-container"（£126.00）；图床 ztat.net 用 ?imwidth=N 控尺寸
+    {
+        "name": "zalando",
+        "hosts": ["zalando."],
+        "field_regex": {"price": r'data-testid="pdp-price-container"[\s\S]{0,800}?(£\s?[\d.,]+)'},
+        "image_skip_dom": True,
+        "currency": "£",
+        "link_patterns": [".html"],
+    },
 ]
 
 # 网页模板（chrome）噪声：整句命中才剔除，避免误伤商品正文中的合规风险词
@@ -458,12 +517,25 @@ _ALIEXPRESS_SIZE = re.compile(r"_\d+x\d+(?=\.(?:png|jpe?g|webp))", re.I)
 _LAZADA_SIZE = re.compile(r"_\d+x\d+(?:q\d+)?\.(?:jpe?g|png|webp)(?:_?\.?webp)?$", re.I)
 # Coupang 图床：/thumbnails/remote/<尺寸段>/image/...，去掉尺寸段即原图
 _COUPANG_SIZE = re.compile(r"(/thumbnails/remote/)[^/]+/", re.I)
+# Flipkart 图床：rukminim2.flixcart.com/image/<宽>/<高>/...（尺寸在路径段），rukmini1/rukminim2 同源不同域
+_FLIPKART_HOST = re.compile(r"rukmini[a-z0-9]*\.flixcart\.com", re.I)
+_FLIPKART_SIZE = re.compile(r"(/image/)\d+/\d+/", re.I)
+# Allegro 图床：a.allegroimg.com/<s192|s400|...>/...，/original/ 即原图
+_ALLEGRO_SIZE = re.compile(r"(a\.allegroimg\.com/)(?:s\d+(?:x\d+)?)/", re.I)
+# MercadoLibre 图床：前缀 D_Q_NP / D_NQ_NP_2X 归一到 D_NQ_NP_，后缀单字母变体（-F/-V/-C/-R…）归一到 -O（原图）
+_ML_PREFIX = re.compile(r"D_[A-Z]*_NP_(?:\d+X_)?", re.I)
+_ML_SUFFIX = re.compile(r"-[A-Z](?=\.(?:webp|jpe?g|png)$)", re.I)
+# Zalando 图床：?imwidth=N 控尺寸，统一取 imwidth=1800 大图
+_ZALANDO_SIZE = re.compile(r"([?&])imwidth=\d+", re.I)
+# 部分图床 URL 不带文件扩展名（Allegro a.allegroimg.com/original/<hash>/<slug>）：按域名放行，否则被后缀校验丢弃
+_IMG_EXT_OPTIONAL = re.compile(r"allegroimg\.com/", re.I)
 
 # JSON-LD / itemprop 里的价格常只给数字 + 币种代码：映射成展示符号
 _CURRENCY_SYMBOL = {
     "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "CNY": "¥", "RMB": "¥",
     "KRW": "₩", "MYR": "RM", "SGD": "S$", "HKD": "HK$", "TWD": "NT$",
     "THB": "฿", "IDR": "Rp", "PHP": "₱", "VND": "₫", "INR": "₹", "AUD": "A$", "CAD": "C$",
+    "PLN": "zł", "MXN": "MX$", "BRL": "R$", "TRY": "₺", "SEK": "kr", "DKK": "kr", "NOK": "kr",
 }
 
 # 元素 style 里的背景图（京东画廊/详情图是 background-image，没有 <img>）
@@ -485,6 +557,13 @@ def _image_key(url: str) -> str:
     clean = _ETSY_SIZE.sub("il_SIZE", clean)
     clean = _LAZADA_SIZE.sub("", clean)
     clean = _COUPANG_SIZE.sub(r"\1", clean)
+    # Flipkart：藏掉同源域名差异与 /image/<宽>/<高>/ 尺寸段，同图不同分辨率折叠成一个键
+    clean = _FLIPKART_HOST.sub("rukmini.flixcart.com", clean)
+    clean = _FLIPKART_SIZE.sub(r"\g<1>SIZE/SIZE/", clean)
+    # Allegro /original/、MercadoLibre -O 都是原图形态，作为折叠后的唯一键
+    clean = _ALLEGRO_SIZE.sub(r"\1original/", clean)
+    clean = _ML_SUFFIX.sub("-O", _ML_PREFIX.sub("D_NQ_NP_", clean))
+    clean = _ZALANDO_SIZE.sub(r"\1imwidth=SIZE", clean)
     return clean
 
 
@@ -497,6 +576,8 @@ def _img_size(url: str) -> int:
         or re.search(r"_(\d{2,4})x(\d{2,4})[^/]*$", url)
         or re.search(r"-tps-(\d{1,5})-(\d{1,5})", url)
         or re.search(r"-(\d{2,4})-(\d{2,4})\.(?:png|jpe?g|webp)", url, re.I)
+        or re.search(r"/image/(\d{2,5})/(\d{2,5})/", url)   # Flipkart：/image/<宽>/<高>/
+        or re.search(r"imwidth=(\d{2,5})", url, re.I)       # Zalando：?imwidth=N
     )
     if not m:
         return 0
@@ -555,6 +636,21 @@ def _upscale_image_url(url: str, platform: str) -> str:
     if platform in ("mercari", "rakuten"):
         # Mercari(mercdn) ?timestamp / 乐天(r10s) ?_ex=WxH 都是缓存/尺寸参数，去掉 query 即原图
         return clean.split("?")[0]
+    if platform == "flipkart":
+        # rukmini1/rukminim2 /image/<宽>/<高>/... → /image/1500/1500/ 取大图
+        return _FLIPKART_SIZE.sub(r"\g<1>1500/1500/", clean)
+    if platform == "allegro":
+        # a.allegroimg.com/<s192|s400|...>/... → /original/ 取原图
+        return _ALLEGRO_SIZE.sub(r"\1original/", clean)
+    if platform == "mercadolibre":
+        # D_NQ_NP_2X_<id>-F.webp → D_NQ_NP_<id>-O.webp 取原图
+        return _ML_SUFFIX.sub("-O", _ML_PREFIX.sub("D_NQ_NP_", clean))
+    if platform == "zalando":
+        # img01.ztat.net ?imwidth=N → imwidth=1800 取大图
+        return _ZALANDO_SIZE.sub(r"\1imwidth=1800", clean)
+    if platform == "otto":
+        # i.otto.de 图床 ?$formatz$ 是尺寸/格式预设，去掉 query 取原图
+        return clean.split("?")[0]
     return url
 
 
@@ -566,8 +662,10 @@ _BOILER_SENT = [p.lower() for p in _CHROME_PHRASES]
 _TITLE_TRASH = re.compile(
     r"(?:(?:\s*【[^】]*】)*\s*[-—–_|｜]\s*(淘宝网|tmall\.com\s*天猫|天猫|京东商城?|京东|阿里巴巴|苏宁易购[^|｜]*|唯品会[^|｜]*"
     r"|eBay|Shopee[^|｜]*|Temu[^|｜]*|Walmart\.com|AliExpress[^|｜]*|Etsy[^|｜]*"
-    r"|Lazada[^|｜]*|メルカリ|쿠팡)"
-    r"|：\s*[^：]{1,40})$",
+    r"|Lazada[^|｜]*|メルカリ|쿠팡|Zalando[^|｜]*|Allegro|Flipkart[^|｜]*|Mercado\s*Libre[^|｜]*|Meses sin interés)"
+    r"|：\s*[^：]{1,40}"
+    r"|\s*•\s*Cena\s*•\s*Opinie(?:\s*[-—–]\s*[^•]+)?"
+    r"|\s*Price in India\s*[-—–]\s*Buy.*?online at Flipkart\.com)$",
     re.I,
 )
 
@@ -584,7 +682,7 @@ def _clean_title(text: str) -> str:
 #   ① 符号前缀（可带字母前缀）：HK$8.72 / R$35,81 / ¥3,700
 #   ② 币种代码前缀：RM 57.90 / Rp 1.250.000（Lazada/Shopee 把 RM 与数值拆成两个节点）
 #   ③ 数值 + 后置单位：49,973 円（乐天）/ 134,410원（酷澎）
-_PRICE_CODES = r"RM|Rp|NT\$|HK\$|S\$|US\$|R\$|KRW|JPY|CNY|RMB|USD|EUR|GBP|MYR|SGD|THB|IDR|PHP|VND|TWD|AUD|CAD"
+_PRICE_CODES = r"RM|Rp|NT\$|HK\$|S\$|US\$|R\$|zł|KRW|JPY|CNY|RMB|USD|EUR|GBP|MYR|SGD|THB|IDR|PHP|VND|TWD|AUD|CAD|INR|PLN|MXN|BRL|SEK|DKK|NOK|TRY"
 _PRICE_RE = re.compile(
     r"([A-Za-z]{0,3})?([$€£¥￥₩₹฿])\s?([\d,]+(?:\.\d{1,2})?)"  # ① 符号前缀
     r"|\b(" + _PRICE_CODES + r")\.?\s*([\d,]+(?:\.\d{1,2})?)"    # ② 币种代码前缀
@@ -608,8 +706,10 @@ def _clean_price(text: str) -> str:
 
 
 def _has_currency_marker(price: str) -> bool:
-    """价格串是否已带币种标记（符号或 2-3 位币种代码），避免重复补符号。"""
+    """价格串是否已带币种标记（符号 / 币种代码 / 后置单位 zł），避免重复补符号。"""
     if re.search(r"[$€£¥￥₩₹฿]", price):
+        return True
+    if re.search(r"zł\b", price, re.I):
         return True
     return bool(re.match(r"^\s*[A-Za-z]{2,3}\b", price))
 
@@ -646,6 +746,8 @@ _PROFILE_DISPLAY = {
     "amazon": "Amazon", "ebay": "eBay", "shopee": "Shopee", "lazada": "Lazada",
     "rakuten": "Rakuten", "mercari": "Mercari", "coupang": "Coupang", "temu": "Temu",
     "aliexpress": "AliExpress", "etsy": "Etsy", "walmart": "Walmart", "shopify": "Shopify",
+    "flipkart": "Flipkart", "allegro": "Allegro", "mercadolibre": "MercadoLibre",
+    "otto": "OTTO", "zalando": "Zalando",
     "jd": "JD", "taobao": "Taobao", "tmall": "Tmall", "1688": "1688",
     "suning": "Suning", "vip": "VIP",
 }
@@ -901,17 +1003,29 @@ class _ProductParser(HTMLParser):
             self._buf = []
         elif tag == "img":
             self._handle_img(attr)
-        elif tag == "link" and attr.get("imagesrcset"):
+        elif tag == "link" and attr.get("imagesrcset") and not self._skip_dom_images():
             self._push_srcset(attr["imagesrcset"])  # Shopee 主图在 <link rel=preload imagesrcset>
-        elif tag == "source" and attr.get("srcset"):
+        elif tag == "source" and attr.get("srcset") and not self._skip_dom_images():
             self._push_srcset(attr["srcset"])  # <picture><source srcset>
         # 京东等平台的画廊/详情图是元素背景图，不在 <img> 里
         style = attr.get("style", "")
-        if "url(" in style:
+        if "url(" in style and not self._skip_dom_images():
             for u in _BG_URL.findall(style):
                 self._push_image(urljoin(self.base_url, u))
 
+    def _skip_dom_images(self) -> bool:
+        """画像声明 image_skip_dom：DOM 里塞满推荐位商品图（Flipkart/Allegro/OTTO/Zalando），
+        图片只从 JSON-LD / 内嵌 JSON 图集取，避免把推荐位商品图当成本商品图。"""
+        return bool(self.profile.get("image_skip_dom"))
+
     def _handle_img(self, attr: dict[str, str]):
+        # 画像声明的直链图属性（MercadoLibre 画廊 figure 的 data-zoom）：始终收集
+        for attr_name in self.profile.get("image_attr_urls", []):
+            val = attr.get(attr_name)
+            if val:
+                self._push_image(urljoin(self.base_url, val.split(" ")[0]))
+        if self._skip_dom_images():
+            return
         # 平台动态图 JSON（Amazon data-a-dynamic-image: {"https://...": [w,h], ...}）
         for dyn_attr in self.profile.get("image_attrs", []):
             raw = attr.get(dyn_attr)
@@ -966,8 +1080,9 @@ class _ProductParser(HTMLParser):
         url = _upscale_image_url(url, (self.profile or {}).get("name", ""))
         # 京东/阿里图床常给 .jpg.avif 双后缀：去掉 avif/heic 尾巴取回原始格式（可下载可 OCR）
         url = re.sub(r"\.(avif|heic)$", "", url, flags=re.I)
-        # 京东图床后缀形如 .jpg!cc_350x350，! 前即为真实扩展名
-        if not re.search(r"\.(png|jpe?g|webp)(\?|!|$)", url, re.I):
+        # 京东图床后缀形如 .jpg!cc_350x350，! 前即为真实扩展名；
+        # Allegro 等图床 URL 不带扩展名，按域名放行
+        if not re.search(r"\.(png|jpe?g|webp)(\?|!|$)", url, re.I) and not _IMG_EXT_OPTIONAL.search(url):
             return
         key = _image_key(url)
         size = _img_size(url)
@@ -1087,7 +1202,8 @@ def _first_product_node(json_ld: list[dict]) -> dict | None:
     for node in json_ld:
         t = node.get("@type")
         types = t if isinstance(t, list) else [t]
-        if any(str(x).lower() == "product" for x in types):
+        # ProductGroup（Zalando 用 ProductGroup 承载商品名/品牌/图集）同样视为商品节点
+        if any(str(x).lower() in ("product", "productgroup") for x in types):
             return node
         graph = node.get("@graph")
         if isinstance(graph, list):
@@ -1211,7 +1327,7 @@ def _js_gallery(html: str, key: str) -> list[str]:
     if not urls:  # imagePathList 是纯字符串数组，没有 "url" 键
         for m in re.finditer(r'"(https?:[^"]+)"', raw):
             urls.append(_json_unescape(m.group(1)))
-    return [u for u in urls if re.search(r"\.(png|jpe?g|webp)(\?|$)", u, re.I)]
+    return [u for u in urls if re.search(r"\.(png|jpe?g|webp)(\?|$)", u, re.I) or _IMG_EXT_OPTIONAL.search(u)]
 
 
 def extract_product(html: str, url: str) -> dict[str, Any]:
@@ -1270,7 +1386,8 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     if not price and field_patterns.get("price"):
         m = re.search(field_patterns["price"], html, re.I)
         if m:
-            raw = _join_groups(m)
+            # 正则命中的是原始 HTML 片段：先解实体（OTTO "74,43&nbsp;€"），并把不换行空格归一成普通空格
+            raw = unescape(_join_groups(m)).replace("\xa0", " ").strip()
             price = _clean_price(raw) or raw
     if not price and parser.itemprop.get("price"):
         raw = parser.itemprop["price"][0].strip()
@@ -1355,13 +1472,23 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
                 break
 
     image = node.get("image")
-    json_images = image if isinstance(image, list) else ([image] if isinstance(image, str) else [])
-    json_images = [u for u in json_images if isinstance(u, str)]
+    raw_images = image if isinstance(image, list) else ([image] if image else [])
+    # JSON-LD image 既可能是 URL 字符串，也可能是 ImageObject（Allegro {"url": ...}）；统一取 URL
+    json_images = []
+    for u in raw_images:
+        if isinstance(u, str):
+            json_images.append(u)
+        elif isinstance(u, dict):
+            json_images.append(u.get("url") or u.get("contentUrl") or "")
+    json_images = [u for u in json_images if u]
     parser._cur_el = ("", "")
     parser._stack = []
-    if (profile or {}).get("name") in ("rakuten", "coupang", "lazada", "mercari"):
-        # 这四个平台 DOM 画廊多是本地占位图（_files/），商品图集主要来自 JSON-LD 与 itemprop，
-        # 全部按商品图收集（优先在前）
+    if (profile or {}).get("name") in (
+        "rakuten", "coupang", "lazada", "mercari",
+        "flipkart", "allegro", "mercadolibre", "otto", "zalando",
+    ):
+        # 这些平台 DOM 画廊多是本地占位图（_files/）或被推荐位商品图占据，商品图集主要来自
+        # JSON-LD（+ 内嵌 JSON 图集），全部按商品图收集（优先在前）
         parser._primary_now = True
         for u in json_images:
             parser._push_image(urljoin(parser.base_url, u))

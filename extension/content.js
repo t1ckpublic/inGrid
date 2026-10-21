@@ -19,7 +19,7 @@
       'aliexpress.', 'alibaba.', '1688.', 'taobao.', 'tmall.', 'jd.com', 'pinduoduo.',
       'suning.', 'sunng.', 'vip.com',
       'etsy.', 'shein.', 'wish.', 'mercari.', 'rakuten.', 'bestbuy.', 'target.',
-      'newegg.', 'costco.', 'flipkart.', 'coupang.', 'mercadolibre.', 'allegro.',
+      'newegg.', 'costco.', 'flipkart.', 'coupang.', 'mercadolibre.', 'allegro.', 'otto.',
       'ozon.', 'wildberries.', 'zalando.', 'wayfair.', 'shopify.', 'dhgate.', 'banggood.'
     ];
     for (var i = 0; i < PATTERNS.length; i++) {

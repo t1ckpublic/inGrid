@@ -19,6 +19,11 @@ _PLATFORM_SEARCH = {
     "Rakuten": ("https://search.rakuten.co.jp/search/mall/{q}/", ["item.rakuten.co.jp"]),
     "Mercari": ("https://jp.mercari.com/search?keyword={q}", ["/item/"]),
     "Coupang": ("https://www.coupang.com/np/search?q={q}", ["/vp/products/"]),
+    "Flipkart": ("https://www.flipkart.com/search?q={q}", ["/p/"]),
+    "Allegro": ("https://allegro.pl/listing?string={q}", ["/oferta/", "/produkt/"]),
+    "MercadoLibre": ("https://listado.mercadolibre.com.mx/{q}", ["/ML", "/p/"]),
+    "OTTO": ("https://www.otto.de/suche/{q}/", ["/p/"]),
+    "Zalando": ("https://www.zalando.co.uk/catalog/?q={q}", [".html"]),
     "Shopify": ("https://shopify.com/search?q={q}", ["/products/"]),
     "Taobao": ("https://s.taobao.com/search?q={q}", ["item.htm"]),
     "Tmall": ("https://list.tmall.com/search_product.htm?q={q}", ["detail.tmall.com", "item.htm"]),
@@ -26,7 +31,7 @@ _PLATFORM_SEARCH = {
 }
 
 _DDGS_PREFER = ("/dp/", "/gp/product", "/itm/", "/ip/", "/item/", "/listing/", "/product", "/p/", "-i.", "/pd/",
-                "item.rakuten.co.jp", "/vp/products/", "item.jd.com", "item.htm")
+                "item.rakuten.co.jp", "/vp/products/", "item.jd.com", "item.htm", "/oferta/", "/products/")
 
 
 def discover_via_platform_search(platform: str, keyword: str, limit: int = 8) -> list[dict]:

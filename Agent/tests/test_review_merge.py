@@ -526,3 +526,137 @@ def test_temu_js_data_and_recommend_excluded():
     assert any("g1_1024x1024.png" in u for u in p["imageUrls"])
     assert not any("rec-a_1024x1024" in u for u in p["imageUrls"])  # 推荐位图被排除
 
+
+def test_flipkart_jsonld_preferred_over_dom_noise():
+    """Flipkart：h1 带「... more」尾巴、首个 ₹ 是推荐位划线价、DOM srcset 全是推荐位商品图；
+    商品名/品牌/价格/图集以 JSON-LD 为准，DOM 图全跳过。"""
+    html = """
+    <html><head><script type="application/ld+json">
+    {"@type":"Product","name":"Portronics 20000 mAh 22.5 W Compact Power Bank",
+     "brand":{"name":"Portronics"},
+     "offers":{"@type":"Offer","price":1099,"priceCurrency":"INR"},
+     "image":["https://rukmini1.flixcart.com/image/1500/1500/x/power-bank/original-aaa.jpeg"]}
+    </script></head><body>
+      <span class="rec">₹1,199</span>
+      <h1 class="v1zwn21n">Portronics 20000 mAh 22.5 W Compact Power Bank... more</h1>
+      <img src="https://rukminim2.flixcart.com/image/200/200/rec-noise.jpeg">
+    </body></html>
+    """
+    p = extract_product(html, "https://www.flipkart.com/x/p/itm123")
+    assert p["platformProfile"] == "flipkart"
+    assert p["name"] == "Portronics 20000 mAh 22.5 W Compact Power Bank"
+    assert p["price"] == "₹1099"  # JSON-LD 主价，非推荐位划线价 ₹1,199
+    assert p["brand"] == "Portronics"
+    urls = p["imageUrls"]
+    assert any(u.endswith("original-aaa.jpeg") for u in urls)
+    assert not any("rec-noise" in u for u in urls)  # DOM 推荐位图跳过
+    assert all("/image/1500/1500/" in u for u in urls)  # 图床尺寸段归一到 1500
+
+
+def test_allegro_js_seller_and_extensionless_gallery():
+    """Allegro：价格/卖家在内嵌 JSON（priceString / sellerName），商品图集在 JSON-LD ImageObject
+    与内嵌 JSON images（URL 无扩展名，按域名放行），DOM s400 推荐位图跳过。"""
+    html = """
+    <html><head><script type="application/ld+json">
+    {"@type":"Product","name":"Router TP-Link Archer MR200 OUTLET","brand":"TP-Link",
+     "image":[{"@type":"ImageObject",
+       "url":"https://a.allegroimg.com/original/11aad3/ea9b/Router-TP-Link-Archer-MR200-OUTLET"}]}
+    </script></head><body>
+      <h1 class="mp4t_0">Router TP-Link Archer MR200 OUTLET</h1>
+      <img src="https://a.allegroimg.com/s400/rec/rec-noise">
+    </body></html>
+    <script>window.__data={"price":{"priceString":"245,00 zł"},"sellerName":"grupamorele",
+      "images":[{"url":"https:\\u002F\\u002Fa.allegroimg.com\\u002Foriginal\\u002F11aad3\\u002Fea9b\\u002FRouter-TP-Link-Archer-MR200-OUTLET"}]};</script>
+    """
+    p = extract_product(html, "https://allegro.pl/oferta/router-tp-link-archer-mr200-1210002609364")
+    assert p["platformProfile"] == "allegro"
+    assert p["name"] == "Router TP-Link Archer MR200 OUTLET"
+    assert p["price"] == "245,00 zł"
+    assert p["brand"] == "TP-Link"
+    assert p["seller"] == "grupamorele"
+    urls = p["imageUrls"]
+    assert any(u == "https://a.allegroimg.com/original/11aad3/ea9b/Router-TP-Link-Archer-MR200-OUTLET" for u in urls)
+    assert sum(1 for u in urls if "allegroimg.com" in u) == 1  # JSON-LD 与 JSON 图集折叠成一张
+    assert not any("s400" in u or "rec-noise" in u for u in urls)
+
+
+def test_mercadolibre_datazoom_gallery_and_seller_json():
+    """MercadoLibre：主价走 <meta itemprop=price> + 画像币种补 MX$；卖家在内嵌 JSON seller_name；
+    图集从画廊 data-zoom 与 JSON-LD 取，D_Q_NP / 2X 前缀与单字母后缀归一为原图 -O。"""
+    html = """
+    <html><head>
+      <meta itemprop="price" content="1305.40">
+      <script type="application/ld+json">
+      {"@type":"Product","name":"Kit Juego De Dados Llaves Y Puntas 216 Pzas","brand":"Kroner",
+       "offers":{"price":1305.4,"priceCurrency":"MXN"},
+       "image":"https://http2.mlstatic.com/D_NQ_NP_802421-MLA113146109585_062026-O.webp"}
+      </script></head><body>
+        <h1 class="ui-pdp-title">Kit Juego De Dados Llaves Y Puntas 216 Pzas</h1>
+        <div class="ui-pdp-gallery">
+          <img src="https://http2.mlstatic.com/x_files/s.gif"
+               data-zoom="https://http2.mlstatic.com/D_NQ_NP_2X_802421-MLA113146109585_062026-F.webp">
+        </div>
+        <span>Tienda oficial</span>
+        <script>{"seller_name":"Kroner","official_store_id":71826}</script>
+      </body></html>
+    """
+    p = extract_product(html, "https://articulo.mercadolibre.com.mx/MLM-37505789-x-_JM")
+    assert p["platformProfile"] == "mercadolibre"
+    assert p["name"] == "Kit Juego De Dados Llaves Y Puntas 216 Pzas"
+    assert p["price"] == "MX$1305.40"
+    assert p["brand"] == "Kroner"
+    assert p["seller"] == "Kroner"
+    assert p["officialStore"] is True
+    urls = p["imageUrls"]
+    assert any(u == "https://http2.mlstatic.com/D_NQ_NP_802421-MLA113146109585_062026-O.webp" for u in urls)
+    assert sum(1 for u in urls if "MLA113146109585" in u) == 1  # 2X/-F 变体折叠为 -O 原图
+
+
+def test_otto_jsonld_price_entity_and_dom_skipped():
+    """OTTO：首个 h1 是 Shadow DOM 样式噪声，字段以 JSON-LD 为准；
+    价格从 retail-price__value_original 取（&nbsp; 解实体并归一空格），DOM 推荐位图跳过。"""
+    html = """
+    <html><head><script type="application/ld+json">
+    {"@type":"Product","name":"Huawei FreeArc Open-Ear-Kopfhörer","brand":{"name":"Huawei"},
+     "offers":{"price":"74.43","priceCurrency":"EUR"},
+     "image":["https://i.otto.de/i/otto/aaa-1/a.jpg?$formatz$","https://i.otto.de/i/otto/bbb-2/b.jpg?$formatz$"]}
+    </script></head><body>
+      <h1 class="pdp_short-info">shadow-dom-style-noise</h1>
+      <span class="js_pdp_price__retail-price__value_original oc-headline-300">74,43&nbsp;€</span>
+      <img src="https://i.otto.de/i/otto/rec/rec-noise.jpg?$tile_portrait$">
+    </body></html>
+    """
+    p = extract_product(html, "https://www.otto.de/p/huawei-freearc-open-ear-kopfhoerer-S0H1N0AB/")
+    assert p["platformProfile"] == "otto"
+    assert p["name"] == "Huawei FreeArc Open-Ear-Kopfhörer"
+    assert p["price"] == "74,43 €"
+    assert p["brand"] == "Huawei"
+    urls = p["imageUrls"]
+    assert len(urls) == 2
+    assert all("i.otto.de" in u for u in urls)
+    assert not any("$formatz$" in u or "rec-noise" in u for u in urls)  # 去掉尺寸预设 query，DOM 图跳过
+
+
+def test_zalando_productgroup_and_price_container():
+    """Zalando：商品名/品牌/图集在 JSON-LD ProductGroup，价格在 data-testid=pdp-price-container；
+    图床 ?imwidth=N 统一升为 1800 大图，DOM 图跳过。"""
+    html = """
+    <html><head><script type="application/ld+json">
+    {"@type":"ProductGroup","name":"COMBAT APRON LACEUP  - Boat shoes - mocha/turkish coffee",
+     "brand":{"name":"Calvin Klein"},
+     "image":["https://img01.ztat.net/article/spp-media-p1/aaa/bbb.jpg?imwidth=200&filter=packshot"]}
+    </script></head><body>
+      <h1 class="voFjEy">COMBAT APRON LACEUP  - Boat shoes - mocha/turkish coffee</h1>
+      <div class="hD5J5m" data-testid="pdp-price-container">£126.00</div>
+      <img src="https://img01.ztat.net/rec/rec-noise.jpg?imwidth=200">
+    </body></html>
+    """
+    p = extract_product(html, "https://www.zalando.co.uk/calvin-klein-combat-apron-laceup-ck215b00t-a12.html")
+    assert p["platformProfile"] == "zalando"
+    assert p["name"] == "COMBAT APRON LACEUP - Boat shoes - mocha/turkish coffee"  # 连续空格归一
+    assert p["price"] == "£126.00"
+    assert p["brand"] == "Calvin Klein"
+    urls = p["imageUrls"]
+    assert any(u == "https://img01.ztat.net/article/spp-media-p1/aaa/bbb.jpg?imwidth=1800&filter=packshot" for u in urls)
+    assert not any("rec-noise" in u for u in urls)
+
