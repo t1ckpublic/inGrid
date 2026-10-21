@@ -1,6 +1,6 @@
-# Compliance Scanner · 页面直送（Chrome 扩展）
+# inGrid · 页面直送（Chrome 扩展）
 
-把浏览器当前页面的源码一键送回 Compliance Scanner 后端进行合规审查。
+把浏览器当前页面的源码一键送回 inGrid 后端进行合规审查。
 适用于需要登录或有反爬、后端无法直接抓取的平台（Amazon / Temu / Shopee 等）。
 
 ## 安装

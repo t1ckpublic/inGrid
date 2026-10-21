@@ -1,4 +1,4 @@
-# Compliance Scanner Agent — OCR(RapidOCR) + LLM/RAG 合规审查服务
+# inGrid Agent — OCR(RapidOCR) + LLM/RAG 合规审查服务
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \

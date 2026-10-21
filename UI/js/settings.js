@@ -1,4 +1,4 @@
-/* Compliance Scanner — Settings page controller.
+/* inGrid — Settings page controller.
  * Edits LLM / OCR / Compliance Agent / Scanner / Preferences configuration.
  * 自动保存：编辑后防抖保存；离开页面（pagehide）兜底保存。
  */

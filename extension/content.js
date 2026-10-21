@@ -1,4 +1,4 @@
-/* Compliance Scanner 扩展 — content script。
+/* inGrid 扩展 — content script。
  * 在商品页左侧注入悬浮按钮；点击收集当前页 HTML，经 background 送回后端。
  * 用 Shadow DOM 隔离样式，避免被宿主页面 CSS 污染。
  */
@@ -59,7 +59,7 @@
     '.toast.err { background: #3a1520; color: #ffb3c0; }' +
     '</style>' +
     '<div class="wrap">' +
-    '  <button class="btn" type="button" title="把当前页面送回 Compliance Scanner 审查">' +
+    '  <button class="btn" type="button" title="把当前页面送回 inGrid 审查">' +
     '    <span class="dot">检</span><span class="label">合规审查</span>' +
     '  </button>' +
     '</div>' +

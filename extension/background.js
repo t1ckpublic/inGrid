@@ -1,4 +1,4 @@
-/* Compliance Scanner 扩展 — background service worker。
+/* inGrid 扩展 — background service worker。
  * 接收 content script 的页面源码，POST 到后端 /api/scans/page。
  * 后端地址默认 localhost:8080，可在扩展 popup 中修改（chrome.storage.sync）。
  */

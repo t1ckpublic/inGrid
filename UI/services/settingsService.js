@@ -1,4 +1,4 @@
-/* Compliance Scanner — settings API (Agent backend).
+/* inGrid — settings API (Agent backend).
  * testConnection performs a REAL probe: LLM -> GET {baseUrl}/models,
  * OCR -> built-in RapidOCR engine status, Agent -> self health-check.
  */

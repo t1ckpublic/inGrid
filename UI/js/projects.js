@@ -1,4 +1,4 @@
-/* Compliance Scanner — Projects page controller.
+/* inGrid — Projects page controller.
  * Lists every scan task with live status; each row carries a "View Report"
  * button on the right. Polls while any task is running.
  */

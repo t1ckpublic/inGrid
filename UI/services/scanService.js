@@ -1,4 +1,4 @@
-/* Compliance Scanner — scan task API (Agent backend).
+/* inGrid — scan task API (Agent backend).
  * Same window.CP.scanService surface as before, now backed by real REST calls.
  * The scan engine runs server-side; CP.scanEngine.bootstrap is a no-op shim.
  */

@@ -1,4 +1,4 @@
-/* Compliance Scanner — Report detail page controller.
+/* inGrid — Report detail page controller.
  * Renders scan info, statistics, product list, OCR and findings.
  */
 (function () {

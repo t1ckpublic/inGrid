@@ -1,4 +1,4 @@
-"""Compliance Scanner Agent — REST API。
+"""inGrid Agent — REST API。
 
 OCR（RapidOCR）+ LLM/RAG（references 法规知识库）跨境电商多语种合规审查服务。
 """
@@ -17,7 +17,7 @@ from .config import IMAGES_DIR
 from .pipeline import image_review, llm, ocr, rag, report, review
 from .uploads import ImageUploadLimitMiddleware
 
-app = FastAPI(title="Compliance Scanner Agent", version="2.0.0")
+app = FastAPI(title="inGrid Agent", version="2.0.0")
 app.add_middleware(ImageUploadLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,

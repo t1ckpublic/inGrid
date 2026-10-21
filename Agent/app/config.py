@@ -34,7 +34,7 @@ ENV_VISION = {
 HTTP_TIMEOUT = float(os.environ.get("HTTP_TIMEOUT", "30"))
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 ComplianceScanner/2.0"
+    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 inGrid/2.0"
 )
 
 # 搜索扫描时各平台对应的站点域名（用于 site: 限定搜索）
@@ -56,6 +56,8 @@ PLATFORM_DOMAINS = {
     "MercadoLibre": "mercadolibre.com",
     "OTTO": "otto.de",
     "Zalando": "zalando.co.uk",
+    "Ozon": "ozon.ru",
+    "Wildberries": "wildberries.ru",
     "Taobao": "taobao.com",
     "Tmall": "tmall.com",
     "JD": "jd.com",

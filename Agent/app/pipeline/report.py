@@ -156,7 +156,7 @@ def build_report_data(task: dict, products: list[dict], findings: list[dict], se
         "issues": issues,
         "coverage": review.coverage_statement(settings, ocr_used),
         "sources": _SOURCES,
-        "footer": "本报告由 Compliance Scanner 自动生成，仅为运营合规提示，不构成法律意见。",
+        "footer": "本报告由 inGrid 自动生成，仅为运营合规提示，不构成法律意见。",
     }
     if image_audit:
         data["image"] = image_audit

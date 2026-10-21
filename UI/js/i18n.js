@@ -1,4 +1,4 @@
-/* Compliance Scanner — 界面语言（i18n）。
+/* inGrid — 界面语言（i18n）。
  * 字典以英文原文为 key；zh 模式替换为中文，en 模式原样显示。
  * 语言来自服务端 settings.ui.language，并缓存到 localStorage 实现秒开应用。
  */
@@ -24,7 +24,6 @@
     'Storage': '存储',
     'Provider': '服务商',
     'Cross-border Ecommerce': '跨境电商',
-    'Compliance Scanner': '合规扫描台',
     /* topbar */
     'Launch and monitor compliance scans': '发起并监控合规扫描',
     'Browse and manage scan reports': '浏览与管理扫描报告',

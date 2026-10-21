@@ -1,4 +1,4 @@
-/* Compliance Scanner — product-level read API (Agent backend). */
+/* inGrid — product-level read API (Agent backend). */
 (function () {
   'use strict';
 

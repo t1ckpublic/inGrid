@@ -1,9 +1,9 @@
-name: compliance-scanner
+name: ingrid
 
 services:
   agent:
     build: ./Agent
-    container_name: compliance-agent
+    container_name: ingrid-agent
     environment:
       # LLM 增强（可选）：不配则自动走内置规则引擎，系统仍可完整运行
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -27,7 +27,7 @@ services:
     build:
       context: .
       dockerfile: UI/Dockerfile
-    container_name: compliance-ui
+    container_name: ingrid-ui
     ports:
       - "18271:80"
     depends_on:

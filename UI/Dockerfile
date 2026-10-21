@@ -1,4 +1,4 @@
-# Compliance Scanner UI — 静态前端（nginx 伺服 + /api 反代）
+# inGrid UI — 静态前端（nginx 伺服 + /api 反代）
 # 构建上下文是仓库根目录（见 docker-compose.yml），以便把 extension/ 打进镜像供下载
 FROM nginx:1.27-alpine
 

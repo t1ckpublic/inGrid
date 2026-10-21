@@ -1,4 +1,4 @@
-/* Compliance Scanner — API client core + shared constants.
+/* inGrid — API client core + shared constants.
  * Replaces the old localStorage store: all data now lives in the Agent backend.
  * Exposes window.CP.store (constants + no-op legacy hooks) and window.CP.api.
  * Plain JavaScript (no ES modules).
@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var PLATFORMS = ['Amazon', 'eBay', 'Shopee', 'Lazada', 'Shopify', 'Temu', 'Walmart', 'AliExpress', 'Etsy', 'Rakuten', 'Mercari', 'Coupang', 'Flipkart', 'Allegro', 'MercadoLibre', 'OTTO', 'Zalando', 'Taobao', 'Tmall', 'JD'];
+  var PLATFORMS = ['Amazon', 'eBay', 'Shopee', 'Lazada', 'Shopify', 'Temu', 'Walmart', 'AliExpress', 'Etsy', 'Rakuten', 'Mercari', 'Coupang', 'Flipkart', 'Allegro', 'MercadoLibre', 'OTTO', 'Zalando', 'Ozon', 'Wildberries', 'Taobao', 'Tmall', 'JD'];
 
   var SEVERITY_ORDER = { Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4 };
   function severityRank(sev) { return SEVERITY_ORDER[sev] != null ? SEVERITY_ORDER[sev] : 5; }

@@ -1,4 +1,4 @@
-/* Compliance Scanner — report list/detail API (Agent backend). */
+/* inGrid — report list/detail API (Agent backend). */
 (function () {
   'use strict';
 

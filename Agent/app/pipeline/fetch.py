@@ -411,6 +411,41 @@ PLATFORM_PROFILES: list[dict[str, Any]] = [
         "currency": "£",
         "link_patterns": [".html"],
     },
+    # Ozon（ozon.ru，俄罗斯）：商品名/品牌在 JSON-LD Product（JSON-LD image 只有一张）；
+    # 完整画廊在 DOM——幻灯 img class 含 pdp_x8，srcset 走 ir.ozone.ru/s3/multimedia-*（wc/尺寸段去即原图）；
+    # 价格在 .tsHeadline600Large（825 ₽ 卡片价），卖家在 /seller/<slug>/ 链接文案。
+    # 页面塞满推荐位商品图（class 只有 b95_4_3-a / rpProduct_*，不同商品 id）与 cms 徽章（s3/cms/）→ 只取主图区
+    {
+        "name": "ozon",
+        "hosts": ["ozon."],
+        "field_regex": {
+            "price": r'tsHeadline600Large"[^>]*>\s*([^<]{1,20}₽)',
+            "seller": r'ozon\.ru/seller/[^"\s]+"[^>]*>([^<]{1,60})',
+        },
+        "primary_image_class_prefixes": ["pdp_x8"],
+        "image_only_primary": True,
+        "currency": "₽",
+        "link_patterns": ["/product/", "/context/detail/id/"],
+    },
+    # Wildberries（wildberries.ru，俄罗斯，SPA）：商品名在 og:title（h1 是评分 "4,8"）；
+    # 价格/品牌/卖家在 data-testid 锚点（productLinePriceNow / product-breadcrumb-brand / supplierNameText）；
+    # 主图缩略图 img 本身无 class、容器 class 含 miniatureSlide，远程真图在 data-src-pb（basket-XX.wbbasket.ru，
+    # /images/c<w>x<h>/ 去即 /images/big/ 原图）；src 被"网页另存"重写成本地 _files/。
+    # 推荐位商品图也带 data-src-pb（不同 vol）→ 只取主图区，避免串入无关商品
+    {
+        "name": "wildberries",
+        "hosts": ["wildberries."],
+        "field_regex": {
+            "price": r'productLinePriceNow[^>]*>\s*<span[^>]*>([^<]{1,20}₽)',
+            "brand": r'product-breadcrumb-brand[^>]*>\s*<span[^>]*>([^<]{1,40})',
+            "seller": r'supplierNameText--[A-Za-z0-9]+">([^<]{1,60})',
+        },
+        "image_attr_urls": ["data-src-pb"],
+        "primary_image_class_prefixes": ["miniatureSlide"],
+        "image_only_primary": True,
+        "currency": "₽",
+        "link_patterns": ["/catalog/", "detail.aspx"],
+    },
 ]
 
 # 网页模板（chrome）噪声：整句命中才剔除，避免误伤商品正文中的合规风险词
@@ -527,6 +562,10 @@ _ML_PREFIX = re.compile(r"D_[A-Z]*_NP_(?:\d+X_)?", re.I)
 _ML_SUFFIX = re.compile(r"-[A-Z](?=\.(?:webp|jpe?g|png)$)", re.I)
 # Zalando 图床：?imwidth=N 控尺寸，统一取 imwidth=1800 大图
 _ZALANDO_SIZE = re.compile(r"([?&])imwidth=\d+", re.I)
+# Ozon 图床：ir.ozone.ru/s3/multimedia-<id>/<wc100|wc1000|c600|...>/<file>，去掉尺寸段即原图
+_OZON_SIZE = re.compile(r"(ir\.ozone\.ru/s3/multimedia[^/]*/)(?:wc\d+|c\d+)/", re.I)
+# Wildberries 图床：.../images/<c<宽>x<高>|big>/<N>.webp，缩略图换 /images/big/ 原图
+_WB_SIZE = re.compile(r"(/images/)(?:c\d+x\d+|card\d+x\d+)/", re.I)
 # 部分图床 URL 不带文件扩展名（Allegro a.allegroimg.com/original/<hash>/<slug>）：按域名放行，否则被后缀校验丢弃
 _IMG_EXT_OPTIONAL = re.compile(r"allegroimg\.com/", re.I)
 
@@ -536,6 +575,7 @@ _CURRENCY_SYMBOL = {
     "KRW": "₩", "MYR": "RM", "SGD": "S$", "HKD": "HK$", "TWD": "NT$",
     "THB": "฿", "IDR": "Rp", "PHP": "₱", "VND": "₫", "INR": "₹", "AUD": "A$", "CAD": "C$",
     "PLN": "zł", "MXN": "MX$", "BRL": "R$", "TRY": "₺", "SEK": "kr", "DKK": "kr", "NOK": "kr",
+    "RUB": "₽",
 }
 
 # 元素 style 里的背景图（京东画廊/详情图是 background-image，没有 <img>）
@@ -564,6 +604,9 @@ def _image_key(url: str) -> str:
     clean = _ALLEGRO_SIZE.sub(r"\1original/", clean)
     clean = _ML_SUFFIX.sub("-O", _ML_PREFIX.sub("D_NQ_NP_", clean))
     clean = _ZALANDO_SIZE.sub(r"\1imwidth=SIZE", clean)
+    # Ozon /images 尺寸段去掉（json-ld 原图与画廊 wc100 折叠成一键）；Wildberries 缩略图折叠到 /images/big/
+    clean = _OZON_SIZE.sub(r"\1", clean)
+    clean = _WB_SIZE.sub(r"\g<1>big/", clean)
     return clean
 
 
@@ -651,6 +694,12 @@ def _upscale_image_url(url: str, platform: str) -> str:
     if platform == "otto":
         # i.otto.de 图床 ?$formatz$ 是尺寸/格式预设，去掉 query 取原图
         return clean.split("?")[0]
+    if platform == "ozon":
+        # ir.ozone.ru/s3/multimedia-<id>/<wc100|wc600|wc1000|c600>/<file> → 去尺寸段取原图
+        return _OZON_SIZE.sub(r"\1", clean)
+    if platform == "wildberries":
+        # .../images/c246x328/<N>.webp → /images/big/<N>.webp 取大图（query picsUpdate 保留）
+        return _WB_SIZE.sub(r"\g<1>big/", clean)
     return url
 
 
@@ -665,7 +714,9 @@ _TITLE_TRASH = re.compile(
     r"|Lazada[^|｜]*|メルカリ|쿠팡|Zalando[^|｜]*|Allegro|Flipkart[^|｜]*|Mercado\s*Libre[^|｜]*|Meses sin interés)"
     r"|：\s*[^：]{1,40}"
     r"|\s*•\s*Cena\s*•\s*Opinie(?:\s*[-—–]\s*[^•]+)?"
-    r"|\s*Price in India\s*[-—–]\s*Buy.*?online at Flipkart\.com)$",
+    r"|\s*Price in India\s*[-—–]\s*Buy.*?online at Flipkart\.com"
+    r"|\s*купить\s+[cс]\s+доставкой.*"       # Ozon：「… купить c доставкой на OZON по низкой цене (sku)」
+    r"|\s*купить\s+за\s+.*)$",                # Wildberries：「… купить за 2 877 ₽ в интернет‑магазине Wildberries」
     re.I,
 )
 
@@ -682,9 +733,9 @@ def _clean_title(text: str) -> str:
 #   ① 符号前缀（可带字母前缀）：HK$8.72 / R$35,81 / ¥3,700
 #   ② 币种代码前缀：RM 57.90 / Rp 1.250.000（Lazada/Shopee 把 RM 与数值拆成两个节点）
 #   ③ 数值 + 后置单位：49,973 円（乐天）/ 134,410원（酷澎）
-_PRICE_CODES = r"RM|Rp|NT\$|HK\$|S\$|US\$|R\$|zł|KRW|JPY|CNY|RMB|USD|EUR|GBP|MYR|SGD|THB|IDR|PHP|VND|TWD|AUD|CAD|INR|PLN|MXN|BRL|SEK|DKK|NOK|TRY"
+_PRICE_CODES = r"RM|Rp|NT\$|HK\$|S\$|US\$|R\$|zł|KRW|JPY|CNY|RMB|USD|EUR|GBP|MYR|SGD|THB|IDR|PHP|VND|TWD|AUD|CAD|INR|PLN|MXN|BRL|SEK|DKK|NOK|TRY|RUB"
 _PRICE_RE = re.compile(
-    r"([A-Za-z]{0,3})?([$€£¥￥₩₹฿])\s?([\d,]+(?:\.\d{1,2})?)"  # ① 符号前缀
+    r"([A-Za-z]{0,3})?([$€£¥￥₩₹฿₽])\s?([\d,]+(?:\.\d{1,2})?)"  # ① 符号前缀
     r"|\b(" + _PRICE_CODES + r")\.?\s*([\d,]+(?:\.\d{1,2})?)"    # ② 币种代码前缀
     r"|([\d,]+(?:\.\d{1,2})?)\s*(円|원)",                        # ③ 数值 + 后置单位
     re.I,
@@ -707,7 +758,7 @@ def _clean_price(text: str) -> str:
 
 def _has_currency_marker(price: str) -> bool:
     """价格串是否已带币种标记（符号 / 币种代码 / 后置单位 zł），避免重复补符号。"""
-    if re.search(r"[$€£¥￥₩₹฿]", price):
+    if re.search(r"[$€£¥￥₩₹฿₽]", price):
         return True
     if re.search(r"zł\b", price, re.I):
         return True
@@ -747,7 +798,7 @@ _PROFILE_DISPLAY = {
     "rakuten": "Rakuten", "mercari": "Mercari", "coupang": "Coupang", "temu": "Temu",
     "aliexpress": "AliExpress", "etsy": "Etsy", "walmart": "Walmart", "shopify": "Shopify",
     "flipkart": "Flipkart", "allegro": "Allegro", "mercadolibre": "MercadoLibre",
-    "otto": "OTTO", "zalando": "Zalando",
+    "otto": "OTTO", "zalando": "Zalando", "ozon": "Ozon", "wildberries": "Wildberries",
     "jd": "JD", "taobao": "Taobao", "tmall": "Tmall", "1688": "1688",
     "suning": "Suning", "vip": "VIP",
 }
@@ -1074,6 +1125,10 @@ class _ProductParser(HTMLParser):
     def _push_image(self, url: str):
         if url.startswith("data:") or _IMAGE_DENY.search(url):
             return
+        # 画像声明 image_only_primary：只收商品图区域（ozon 幻灯 pdp_x8 / wildberries 主图 miniatureSlide）
+        # 的图，页面其余位置塞满"相似商品"推荐位商品图，混进来会 OCR 出无关商品
+        if self.profile.get("image_only_primary") and not self._primary_now:
+            return
         if self._image_excluded():
             return  # 顾客评论图、店铺 logo 等不进商品图集
         # 缩略图先升级为原图（尺寸标记改写），同图的不同分辨率自然折叠成一个键
@@ -1386,8 +1441,8 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     if not price and field_patterns.get("price"):
         m = re.search(field_patterns["price"], html, re.I)
         if m:
-            # 正则命中的是原始 HTML 片段：先解实体（OTTO "74,43&nbsp;€"），并把不换行空格归一成普通空格
-            raw = unescape(_join_groups(m)).replace("\xa0", " ").strip()
+            # 正则命中的是原始 HTML 片段：先解实体（OTTO "74,43&nbsp;€"），并把不换行/窄空格归一成普通空格
+            raw = unescape(_join_groups(m)).replace("\xa0", " ").replace("\u2009", " ").strip()
             price = _clean_price(raw) or raw
     if not price and parser.itemprop.get("price"):
         raw = parser.itemprop["price"][0].strip()
@@ -1486,6 +1541,7 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     if (profile or {}).get("name") in (
         "rakuten", "coupang", "lazada", "mercari",
         "flipkart", "allegro", "mercadolibre", "otto", "zalando",
+        "ozon", "wildberries",
     ):
         # 这些平台 DOM 画廊多是本地占位图（_files/）或被推荐位商品图占据，商品图集主要来自
         # JSON-LD（+ 内嵌 JSON 图集），全部按商品图收集（优先在前）

@@ -1,4 +1,4 @@
-/* Compliance Scanner — shared UI helpers (window.CP.ui).
+/* inGrid — shared UI helpers (window.CP.ui).
  * Plain JavaScript, file:// safe. Bootstraps mock store + engine.
  */
 (function () {

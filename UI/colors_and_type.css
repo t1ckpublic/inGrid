@@ -1,5 +1,5 @@
 /**
- * Nerv Design Library (tokens) + Compliance Scanner component extension
+ * Nerv Design Library (tokens) + inGrid component extension
  * Output language: English
  * Theme mode: light-dark (light default, dark via .dark; persistent toggle)
  * Alias layer: false
@@ -125,7 +125,7 @@
 }
 
 /* ============================================================
-   Compliance Scanner — semantic state & severity palette
+   inGrid — semantic state & severity palette
    (extension on top of Nerv; used only via var() references)
    ============================================================ */
 :root {
@@ -150,7 +150,7 @@
 }
 
 /* ============================================================
-   Compliance Scanner — component + layout CSS
+   inGrid — component + layout CSS
    ============================================================ */
 * { box-sizing: border-box; }
 
@@ -794,7 +794,7 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* ============================================================
-   Compliance Scanner — interaction & content components
+   inGrid — interaction & content components
    ============================================================ */
 .ic { width: 1.05rem; height: 1.05rem; flex: none; vertical-align: -0.18em; }
 .ic-lg { width: 1.35rem; height: 1.35rem; }

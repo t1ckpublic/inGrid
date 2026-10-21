@@ -1,5 +1,5 @@
 # 关于新建
-1. 完成对flipkart.com、allegro、mercadolibre.com、otto、zalando的适配
+1. 完成对wildberries.ru、ozon.ru的适配
 
 
 # 关于项目

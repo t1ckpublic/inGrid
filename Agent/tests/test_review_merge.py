@@ -660,3 +660,75 @@ def test_zalando_productgroup_and_price_container():
     assert any(u == "https://img01.ztat.net/article/spp-media-p1/aaa/bbb.jpg?imwidth=1800&filter=packshot" for u in urls)
     assert not any("rec-noise" in u for u in urls)
 
+
+def test_ozon_gallery_only_and_card_price():
+    """Ozon：商品名/品牌在 JSON-LD，价格取 DOM 卡片价（tsHeadline600Large，₽），卖家在 /seller/ 链接文案；
+    图集只收幻灯主图（img class pdp_x8），尺寸段 wc100 去为原图；推荐位商品图与 cms 徽章不入集。"""
+    html = """
+    <html><head><script type="application/ld+json">
+    {"@type":"Product","name":"Зарядка для iPhone Lightning, 25W","brand":"vsp",
+     "offers":{"@type":"Offer","price":"912","priceCurrency":"RUB"},
+     "image":"https://ir.ozone.ru/s3/multimedia-1-2/15326353514.jpg","sku":"2545644574"}
+    </script></head><body>
+      <h1 class="pdp_j3b tsHeadline550Medium">Зарядка для iPhone</h1>
+      <div class="pdp_i0b"><span class="tsHeadline600Large">825\u2009₽</span></div>
+      <div class="pdp_at0"><div class="pdp_x0 pdp_x7"><div class="pdp_x2">
+        <img src="./x_files/15326353514.webp" \
+srcset="https://ir.ozone.ru/s3/multimedia-1-2/wc100/15326353514.jpg 2x" class="pdp_x8 b95_4_3-a">
+      </div></div></div>
+      <a href="https://www.ozon.ru/seller/axie/" class="pdp_a7e"><img src="./x_files/logo.webp"></a>
+      <a href="https://www.ozon.ru/seller/axie/" class="pdp_e9a">Зарядка Axie</a>
+      <div data-widget="tileGridDesktop">
+        <img srcset="https://ir.ozone.ru/s3/multimedia-1-b/wc1000/11111111111.jpg 2x" class="b95_4_3-a"></div>
+      <img srcset="https://ir.ozone.ru/s3/cms/d2/t26/wc400/logo_ozon_1.png 2x" class="b95_4_3-a">
+    </body></html>
+    """
+    p = extract_product(html, "https://www.ozon.ru/product/zaryadka-dlya-iphone-2545644574/")
+    assert p["platformProfile"] == "ozon"
+    assert p["name"] == "Зарядка для iPhone Lightning, 25W"
+    assert p["price"] == "825 ₽"  # DOM 卡片价，非 JSON-LD 原价 RUB 912
+    assert p["brand"] == "vsp"
+    assert p["seller"] == "Зарядка Axie"
+    urls = p["imageUrls"]
+    assert any(u == "https://ir.ozone.ru/s3/multimedia-1-2/15326353514.jpg" for u in urls)  # wc100 去尺寸段取原图
+    assert not any("wc100" in u or "wc1000" in u or "s3/cms" in u for u in urls)
+    assert sum(1 for u in urls if "15326353514" in u) == 1  # JSON-LD 图与幻灯同图折叠成一张
+
+
+def test_wildberries_datatestid_fields_and_gallery_only():
+    """Wildberries（SPA）：商品名在 og:title（h1 是评分），价格/品牌/卖家在 data-testid 锚点；
+    主图远程真图在 data-src-pb（缩略图 c246x328 升为 /images/big/），只取主图区，推荐位商品图不入集。"""
+    html = """
+    <html><head>
+      <meta property="og:title" content="Камера видеонаблюдения уличная Wi-fi Ultra HD, PerfecTech">
+      <meta property="og:image" \
+content="https://mow-basket-cdn-25.geobasket.ru/vol1815/part181553/181553963/images/big/1.webp">
+    </head><body>
+      <div class="product-page productPage--PO2za" data-testid="181553963">
+        <h1>4,8</h1>
+        <span class="productLinePriceNow--YcL2F wallet--mhPE6"><span>2&nbsp;877&nbsp;₽</span></span>
+        <a data-testid="product-breadcrumb-brand"><span class="mo-typography">PerfecTech</span></a>
+        <a href="https://www.wildberries.ru/seller/1187926" data-testid="product-seller-link">
+          <span class="supplierNameText--xtSnx">НовТех</span></a>
+        <div class="swiper-slide miniatureSlide--Ckmah">
+          <img data-src-pb="https://basket-12.wbbasket.ru/vol1815/part181553/181553963/images/c246x328/1.webp?picsUpdate=0" \
+alt="Product image 1" src="./x_files/1.webp"></div>
+        <div class="swiper-slide miniatureSlide--Ckmah">
+          <img data-src-pb="https://basket-12.wbbasket.ru/vol1815/part181553/181553963/images/c246x328/2.webp?picsUpdate=0" \
+alt="Product image 2" src="./x_files/2.webp"></div>
+      </div>
+      <div class="productCard">
+        <img data-src-pb="https://basket-01.wbbasket.ru/vol111/part11183/11183938/images/c516x688/1.webp" alt="rec"></div>
+    </body></html>
+    """
+    p = extract_product(html, "https://www.wildberries.ru/catalog/181553963/detail.aspx")
+    assert p["platformProfile"] == "wildberries"
+    assert p["name"] == "Камера видеонаблюдения уличная Wi-fi Ultra HD, PerfecTech"
+    assert p["price"] == "2 877 ₽"
+    assert p["brand"] == "PerfecTech"
+    assert p["seller"] == "НовТех"
+    urls = p["imageUrls"]
+    assert any(u.startswith("https://basket-12.wbbasket.ru/vol1815/part181553/181553963/images/big/1.webp") for u in urls)
+    assert not any("c246x328" in u or "c516x688" in u for u in urls)  # 尺寸段折叠为 /images/big/
+    assert not any("vol111" in u for u in urls)  # 推荐位商品图剔除
+

@@ -24,6 +24,8 @@ _PLATFORM_SEARCH = {
     "MercadoLibre": ("https://listado.mercadolibre.com.mx/{q}", ["/ML", "/p/"]),
     "OTTO": ("https://www.otto.de/suche/{q}/", ["/p/"]),
     "Zalando": ("https://www.zalando.co.uk/catalog/?q={q}", [".html"]),
+    "Ozon": ("https://www.ozon.ru/search/?text={q}", ["/product/"]),
+    "Wildberries": ("https://www.wildberries.ru/catalog/0/search.aspx?search={q}", ["/catalog/", "detail.aspx"]),
     "Shopify": ("https://shopify.com/search?q={q}", ["/products/"]),
     "Taobao": ("https://s.taobao.com/search?q={q}", ["item.htm"]),
     "Tmall": ("https://list.tmall.com/search_product.htm?q={q}", ["detail.tmall.com", "item.htm"]),
@@ -31,7 +33,8 @@ _PLATFORM_SEARCH = {
 }
 
 _DDGS_PREFER = ("/dp/", "/gp/product", "/itm/", "/ip/", "/item/", "/listing/", "/product", "/p/", "-i.", "/pd/",
-                "item.rakuten.co.jp", "/vp/products/", "item.jd.com", "item.htm", "/oferta/", "/products/")
+                "item.rakuten.co.jp", "/vp/products/", "item.jd.com", "item.htm", "/oferta/", "/products/",
+                "detail.aspx")
 
 
 def discover_via_platform_search(platform: str, keyword: str, limit: int = 8) -> list[dict]:

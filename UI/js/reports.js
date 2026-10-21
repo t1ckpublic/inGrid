@@ -1,4 +1,4 @@
-/* Compliance Scanner — Reports list page controller.
+/* inGrid — Reports list page controller.
  * Lists all scan tasks with search + status/type filters, and delete actions.
  */
 (function () {
