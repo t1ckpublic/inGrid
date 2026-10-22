@@ -233,11 +233,15 @@ def model_review(blob: bytes | None, image_id: str | None, product: dict, text: 
     if not configured(settings, section):
         return [], state
     try:
-        chunks = rag.retrieve((product.get("name", "") + " " + text)[:2000], k=5)
+        chunks = rag.retrieve((product.get("name", "") + " " + text)[:2000], k=5,
+                            owner_id=settings.get("_ownerId"), kb_ids=settings.get("_kbIds"))
         knowledge = "\n\n".join(f"[{c['source']} · {c['heading']}]\n{c['text'][:800]}" for c in chunks)
-        metadata = {"platform": platform, "productName": product.get("name", ""),
-                    "brand": product.get("data", {}).get("brand", ""),
-                    "description": product.get("data", {}).get("description", ""), "ocr": text}
+        # 商品名/品牌/描述/OCR 均为不可信数据：去零宽字符并限长，防提示词注入
+        metadata = {"platform": platform,
+                    "productName": llm.sanitize_untrusted(product.get("name", ""), 500),
+                    "brand": llm.sanitize_untrusted(product.get("data", {}).get("brand", ""), 200),
+                    "description": llm.sanitize_untrusted(product.get("data", {}).get("description", ""), 1500),
+                    "ocr": llm.sanitize_untrusted(text, 4000)}
         content: Any = json.dumps(metadata, ensure_ascii=False)
         if blob is not None:
             content = [{"type": "text", "text": content},

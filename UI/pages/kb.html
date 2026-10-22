@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Knowledge Base · inGrid</title>
+    <link rel="icon" type="image/png" href="../img/icon-black.png" media="(prefers-color-scheme: light)">
+    <link rel="icon" type="image/png" href="../img/icon-white.png" media="(prefers-color-scheme: dark)">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist-mono@5/index.css">
+    <link rel="stylesheet" href="../css/app.css">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.1/dist/index.global.js"></script>
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+    <style type="text/tailwindcss">
+  @theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --radius-sm: var(--radius-sm);
+    --radius-md: var(--radius-md);
+    --radius-lg: var(--radius-lg);
+  }
+  @layer base {
+    body { background: var(--background); color: var(--foreground); }
+    td, th { @apply break-words; }
+    th { @apply whitespace-nowrap; }
+  }
+    </style>
+    <style>
+      .kb-layout { display: grid; gap: var(--space-4, 1rem); grid-template-columns: 1fr; align-items: start; }
+      @media (min-width: 1100px) { .kb-layout { grid-template-columns: 19rem 1fr; } }
+      .kb-item { display: block; width: 100%; text-align: left; border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.55); background: color-mix(in srgb, var(--muted) 25%, var(--background)); padding: 0.6rem 0.7rem; cursor: pointer; transition: background-color 0.15s ease; }
+      .kb-item:hover { background: color-mix(in srgb, var(--muted) 45%, var(--background)); }
+      .kb-item.active { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); background: color-mix(in srgb, var(--primary) 10%, var(--background)); }
+      .kb-item .kb-del { color: var(--color-text-muted); }
+      .kb-item .kb-del:hover { color: var(--state-error); background: color-mix(in srgb, var(--state-error) 12%, transparent); }
+      .kb-doc-actions { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+      .kb-doc-actions .btn { padding: 0.25rem 0.55rem; font-size: 0.75rem; }
+      .kb-content-view { font-family: var(--font-mono); font-size: 0.78rem; white-space: pre-wrap; word-break: break-word; max-height: 24rem; overflow: auto; background: color-mix(in srgb, var(--muted) 35%, var(--background)); border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.5); padding: 0.7rem 0.8rem; }
+      .kb-hit { border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.55); padding: 0.6rem 0.7rem; }
+      .form-grid { display: grid; gap: 0.7rem; grid-template-columns: 1fr; }
+      @media (min-width: 640px) { .form-grid { grid-template-columns: 1fr 1fr; } }
+    </style>
+</head>
+<body class="min-h-screen font-sans antialiased">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img class="brand-logo" src="../img/icon-black.png" alt="inGrid" width="32" height="32">
+        <img class="brand-logo brand-logo-inverse" src="../img/icon-white.png" alt="" aria-hidden="true" width="32" height="32">
+        <span class="brand-copy"><strong>inGrid</strong></span>
+      </div>
+      <nav class="nav">
+        <a class="nav-link" href="dashboard.html" data-nav-key="dashboard"><i class="ic" data-lucide="layout-dashboard"></i> <span data-i18n="Dashboard">Dashboard</span></a>
+        <a class="nav-link" href="search.html" data-nav-key="new"><i class="ic" data-lucide="plus-circle"></i> <span data-i18n="New">New</span></a>
+        <a class="nav-link" href="projects.html" data-nav-key="projects"><i class="ic" data-lucide="activity"></i> <span data-i18n="Projects">Projects</span></a>
+        <a class="nav-link" href="reports.html" data-nav-key="reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <a class="nav-link" href="review.html" data-nav-key="review"><i class="ic" data-lucide="clipboard-check"></i> <span data-i18n="Review Queue">Review Queue</span></a>
+        <div class="nav-sep" aria-hidden="true"></div>
+        <a class="nav-link" href="kb.html" data-nav-key="kb"><i class="ic" data-lucide="book-open"></i> <span data-i18n="KB">KB</span></a>
+        <a class="nav-link" href="rules.html" data-nav-key="rules"><i class="ic" data-lucide="sliders-horizontal"></i> <span data-i18n="LLM Rules">LLM Rules</span></a>
+        <a class="nav-link" href="models.html" data-nav-key="models"><i class="ic" data-lucide="cpu"></i> <span data-i18n="Models">Models</span></a>
+        <a class="nav-link" href="settings.html" data-nav-key="settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
+        <a class="nav-link" href="admin.html" data-nav-key="admin" id="nav-admin" hidden><i class="ic" data-lucide="shield-check"></i> <span data-i18n="Admin">Admin</span></a>
+      </nav>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Collapse sidebar"><i class="ic" data-lucide="panel-left"></i></button>
+          <div class="search-input topbar-search">
+            <span class="lead"><i class="ic" data-lucide="search"></i></span>
+            <input class="input" id="global-search" type="search" autocomplete="off" placeholder="Search review records" data-i18n-ph="Search review records">
+          </div>
+        </div>
+        <div class="topbar-actions"></div>
+      </header>
+      <div class="content">
+        <div class="page-head">
+          <h1 data-i18n="Knowledge Base">Knowledge Base</h1>
+          <span data-i18n="Upload regulation documents for RAG retrieval in scans">上传法规文档，供扫描流程 RAG 检索引用</span>
+        </div>
+
+        <div class="kb-layout">
+          <div class="card">
+            <div class="card-head">
+              <span class="section-title" data-i18n="Knowledge bases">Knowledge bases</span>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-create-kb"><i class="ic ic-sm" data-lucide="plus"></i> <span data-i18n="New">New</span></button>
+            </div>
+            <hr class="hr">
+            <div class="stack" id="kb-list" style="gap:0.5rem"></div>
+          </div>
+
+          <div class="stack" style="gap:1rem">
+            <div class="card">
+              <div class="card-head">
+                <div class="stack">
+                  <span class="meta" data-i18n="Documents">Documents</span>
+                  <span class="section-title" id="kb-title">—</span>
+                </div>
+                <button type="button" class="btn btn-primary" id="btn-upload" disabled><i class="ic ic-sm" data-lucide="upload"></i> <span data-i18n="Upload document">Upload document</span></button>
+              </div>
+              <hr class="hr">
+              <div id="kb-desc" class="hint" style="margin-bottom:0.6rem"></div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr>
+                    <th data-i18n="Document">Document</th>
+                    <th data-i18n="Market">Market</th>
+                    <th data-i18n="Dates">Dates</th>
+                    <th data-i18n="Index status">Index status</th>
+                    <th data-i18n="Chunks">Chunks</th>
+                    <th data-i18n="Actions">Actions</th>
+                  </tr></thead>
+                  <tbody id="doc-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div class="stack">
+                  <span class="meta" data-i18n="Retrieval test">Retrieval test</span>
+                  <span class="section-title" data-i18n="Verify what scans will cite">Verify what scans will cite</span>
+                </div>
+              </div>
+              <hr class="hr">
+              <div class="flex items-center gap-2" style="margin-bottom:0.75rem;flex-wrap:wrap">
+                <input class="input" id="search-q" type="search" placeholder="e.g. 绝对化用语 最高级" data-i18n-ph="e.g. absolute claims" style="flex:1;min-width:14rem">
+                <select class="input" id="search-kb" style="max-width:14rem"><option value="" data-i18n="All my knowledge bases">All my knowledge bases</option></select>
+                <button type="button" class="btn btn-secondary" id="btn-search"><i class="ic ic-sm" data-lucide="search"></i> <span data-i18n="Search">Search</span></button>
+              </div>
+              <div class="stack" id="search-results" style="gap:0.5rem"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../services/db.js"></script>
+  <script src="../js/i18n.js"></script>
+  <script src="../js/common.js"></script>
+  <script src="../js/kb.js"></script>
+  <script>lucide.createIcons();</script>
+</body>
+</html>

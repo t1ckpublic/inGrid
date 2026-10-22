@@ -177,6 +177,91 @@
     });
   }
 
+  /* ---- 顶栏用户菜单（位于明暗主题按钮右侧） ---- */
+  function injectUserMenu() {
+    var host = document.querySelector('.topbar-actions');
+    if (!host || document.getElementById('user-menu')) return;
+    if (!window.CP.auth || !window.CP.auth.ensure) return;
+    window.CP.auth.ensure().then(function (session) {
+      var user = (session && session.user) || {};
+      /* 管理后台入口仅 admin 可见（后端同样有 require_admin 硬校验，这里只是 UI 层） */
+      if (user.role === 'admin') {
+        var adminLink = document.getElementById('nav-admin');
+        if (adminLink) adminLink.hidden = false;
+      }
+      var wrap = document.createElement('div');
+      wrap.className = 'user-menu';
+      wrap.id = 'user-menu';
+      var initial = (user.username || '?').slice(0, 1).toUpperCase();
+      wrap.innerHTML =
+        '<button type="button" class="user-chip" id="user-chip" aria-haspopup="true" aria-expanded="false">' +
+        '<span class="user-avatar">' + esc(initial) + '</span>' +
+        '<span class="user-name">' + esc(user.username || '') + '</span>' +
+        '<i class="ic" data-lucide="chevron-down"></i></button>' +
+        '<div class="user-dropdown hidden" id="user-dropdown" role="menu">' +
+        '<div class="user-meta"><strong>' + esc(user.username || '') + '</strong>' +
+        '<span class="badge badge-sevinfo">' + esc(user.role === 'admin' ? t('Admin') : t('User')) + '</span></div>' +
+        '<button type="button" class="user-action" id="user-change-password"><i class="ic" data-lucide="key-round"></i><span>' + esc(t('Change password')) + '</span></button>' +
+        '<button type="button" class="user-action" id="user-logout"><i class="ic" data-lucide="log-out"></i><span>' + esc(t('Log out')) + '</span></button>' +
+        '</div>';
+      host.appendChild(wrap);
+      refreshIcons();
+
+      var chip = byId('user-chip');
+      var dropdown = byId('user-dropdown');
+      chip.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var open = dropdown.classList.toggle('hidden');
+        chip.setAttribute('aria-expanded', String(!open));
+      });
+      document.addEventListener('click', function (e) {
+        if (!wrap.contains(e.target)) dropdown.classList.add('hidden');
+      });
+      byId('user-logout').addEventListener('click', function () { window.CP.auth.logout(); });
+      byId('user-change-password').addEventListener('click', function () {
+        dropdown.classList.add('hidden');
+        openPasswordDialog();
+      });
+    }).catch(function () { /* 未登录会被 ensure 重定向 */ });
+  }
+
+  /* ---- 修改密码弹窗 ---- */
+  function openPasswordDialog() {
+    if (document.getElementById('pw-dialog')) return;
+    var mask = document.createElement('div');
+    mask.className = 'dialog-mask';
+    mask.id = 'pw-dialog';
+    mask.innerHTML =
+      '<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pw-title">' +
+      '<div class="card-head"><span class="section-title" id="pw-title">' + esc(t('Change password')) + '</span></div>' +
+      '<div class="field"><label class="label" for="pw-old">' + esc(t('Current password')) + '</label>' +
+      '<input class="input" id="pw-old" type="password" autocomplete="current-password"></div>' +
+      '<div class="field"><label class="label" for="pw-new">' + esc(t('New password (min 8 chars)')) + '</label>' +
+      '<input class="input" id="pw-new" type="password" autocomplete="new-password"></div>' +
+      '<p class="image-error hidden" id="pw-error" role="alert"></p>' +
+      '<div class="row-actions"><button type="button" class="btn btn-ghost" id="pw-cancel">' + esc(t('Cancel')) + '</button>' +
+      '<button type="button" class="btn btn-primary" id="pw-ok">' + esc(t('Save')) + '</button></div>' +
+      '</div>';
+    document.body.appendChild(mask);
+    function close() { mask.remove(); }
+    byId('pw-cancel').addEventListener('click', close);
+    mask.addEventListener('click', function (e) { if (e.target === mask) close(); });
+    byId('pw-ok').addEventListener('click', function () {
+      var err = byId('pw-error');
+      err.classList.add('hidden');
+      window.CP.api.put('/api/auth/password', {
+        oldPassword: byId('pw-old').value, newPassword: byId('pw-new').value
+      }).then(function () {
+        close();
+        toast(t('Password updated'));
+      }).catch(function (e) {
+        err.textContent = e.message || String(e);
+        err.classList.remove('hidden');
+      });
+    });
+    byId('pw-old').focus();
+  }
+
   /* ---- Sidebar collapse ---- */
   var SIDEBAR_KEY = 'ccs-sidebar-collapsed';
 
@@ -211,6 +296,7 @@
 
   initTheme();
   injectThemeToggle();
+  injectUserMenu();
   initSidebar();
   initGlobalSearch();
 })();

@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from . import db
-from .pipeline import demo, discover, fetch, image_review, ocr, review, rewrite
+from .pipeline import demo, discover, fetch, image_review, llm_rules, ocr, review, rewrite
 
 EXACT_STAGES = [
     "URL validation", "Page discovery", "Product identification", "Product information extraction",
@@ -22,6 +22,16 @@ _image_lifecycle_lock = threading.RLock()
 _threads: dict[str, threading.Thread] = {}
 _stops: dict[str, threading.Event] = {}
 _pending_html: dict[str, str] = {}  # 扩展直供的页面源码：进程内传递，不落库
+_task_settings: dict[str, dict] = {}  # 创建/恢复任务时快照的用户设置（含密钥，仅进程内）
+
+
+def _settings_for(task_id: str, task: dict) -> dict:
+    """优先用任务创建时的设置快照；进程重启后回退到任务属主的当前设置。"""
+    settings = _task_settings.get(task_id)
+    if settings is None:
+        settings = db.get_settings(task.get("ownerId"))
+        _task_settings[task_id] = settings
+    return settings
 
 _STAGE_PAUSE = 0.45  # 每个阶段之间的节拍，便于 UI 观察进度
 
@@ -41,7 +51,8 @@ def _pause(stop: threading.Event, seconds: float = _STAGE_PAUSE) -> bool:
 
 # ---------------------------------------------------------------- exact
 
-def create_exact(target: str, html: str | None = None, source: str = "url") -> dict:
+def create_exact(target: str, html: str | None = None, source: str = "url",
+                 owner_id: str | None = None, settings: dict | None = None) -> dict:
     """创建精确扫描。html 非空时跳过抓取（浏览器扩展直供页面源码）。"""
     now = db.now_ms()
     # 按 URL 推断平台（扩展直供页面/直接贴商品链接时，报告与审查都要显示真实平台而非 fallback Amazon）
@@ -50,7 +61,7 @@ def create_exact(target: str, html: str | None = None, source: str = "url") -> d
         "id": db.uid("SCAN"), "type": "exact", "status": "running",
         "createdAt": now, "startedAt": now, "finishedAt": None,
         "target": target, "platform": platform, "keyword": None,
-        "source": source,
+        "source": source, "ownerId": owner_id,
         "currentStage": EXACT_STAGES[0], "progress": 0,
         "stages": _new_stages(), "discovery": None,
         "products": [], "findings": [],
@@ -67,6 +78,14 @@ def create_exact(target: str, html: str | None = None, source: str = "url") -> d
     task["products"] = [product["id"]]
     if html:
         _pending_html[task["id"]] = html
+    task_settings = settings if settings is not None else db.get_settings(owner_id)
+    # 扫描开始时解析 LLM 输入规则并记录命中快照（Improvement.md 5.2）；
+    # 命中的知识库/提示侧重注入任务级设置，历史任务不受后续规则修改影响
+    llm_rules.attach_to_task(task, task_settings, {
+        "platform": platform, "target": target,
+        "productName": product.get("name", ""), "keyword": None,
+    })
+    _task_settings[task["id"]] = task_settings
     db.save_record(task, [product], [])
     _launch(task["id"], _run_exact)
     return task
@@ -90,7 +109,7 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
     if not rec:
         return
     task, product = rec["task"], rec["productList"][0]
-    settings = db.get_settings()
+    settings = _settings_for(task_id, task)
     # （重）跑前重置：清掉旧 findings，stage 全部回到 pending，保证幂等
     db.clear_findings(task_id)
     task["stages"] = _new_stages()
@@ -210,12 +229,14 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
 
 # ---------------------------------------------------------------- search
 
-def create_search(platform: str, keyword: str) -> dict:
+def create_search(platform: str, keyword: str,
+                  owner_id: str | None = None, settings: dict | None = None) -> dict:
     now = db.now_ms()
     task = {
         "id": db.uid("SCAN"), "type": "search", "status": "running",
         "createdAt": now, "startedAt": now, "finishedAt": None,
         "target": None, "platform": platform, "keyword": keyword,
+        "source": "search", "ownerId": owner_id,
         "currentStage": None, "progress": 0, "stages": None,
         "discovery": {
             "searchPages": 0, "productsDiscovered": 0, "duplicates": 0,
@@ -225,6 +246,9 @@ def create_search(platform: str, keyword: str) -> dict:
         "scannedProducts": 0, "pendingProducts": 0, "failedProducts": 0,
         "completedProducts": 0, "findingsCount": 0,
     }
+    task_settings = settings if settings is not None else db.get_settings(owner_id)
+    llm_rules.attach_to_task(task, task_settings, {"platform": platform, "keyword": keyword})
+    _task_settings[task["id"]] = task_settings
     db.save_record(task, [], [])
     _launch(task["id"], _run_search)
     return task
@@ -317,7 +341,7 @@ def _run_search(task_id: str, stop: threading.Event) -> None:
         return
     task = rec["task"]
     products = rec["productList"]
-    settings = db.get_settings()
+    settings = _settings_for(task_id, task)
     shared = {"findings": list(task.get("findings") or [])}
 
     def abort() -> None:
@@ -445,7 +469,8 @@ def _refresh_search_progress(task_id: str, shared: dict) -> None:
 IMAGE_STAGES = ["Image loading", "OCR processing", "Text compliance analysis", "Visual compliance analysis", "Report generation"]
 
 
-def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", description: str = "", platform: str = "Amazon") -> dict:
+def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", description: str = "", platform: str = "Amazon",
+                  owner_id: str | None = None, settings: dict | None = None) -> dict:
     import shutil
     from .config import IMAGES_DIR
 
@@ -459,6 +484,7 @@ def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", d
     }
     task = {
         "id": db.uid("SCAN"), "type": "images", "source": "upload", "status": "running",
+        "ownerId": owner_id,
         "createdAt": now, "startedAt": now, "finishedAt": None, "target": product["name"],
         "platform": platform, "keyword": None, "currentStage": IMAGE_STAGES[0], "progress": 0,
         "stages": [{"name": n, "status": "pending", "startedAt": None, "finishedAt": None} for n in IMAGE_STAGES],
@@ -471,6 +497,11 @@ def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", d
     with _image_lifecycle_lock:
         try:
             product["data"]["imageFiles"] = [ocr.save_image(product["id"], i, blob) for i, blob in enumerate(blobs)]
+            task_settings = settings if settings is not None else db.get_settings(owner_id)
+            llm_rules.attach_to_task(task, task_settings, {
+                "platform": platform, "productName": product_name, "brand": brand, "description": description,
+            })
+            _task_settings[task["id"]] = task_settings
             db.save_record(task, [product], [])
             _launch(task["id"], _run_images)
         except Exception:
@@ -487,7 +518,7 @@ def _run_images(task_id: str, stop: threading.Event) -> None:
     if not rec or not rec["productList"]:
         return
     task, product = rec["task"], rec["productList"][0]
-    settings = db.get_settings()
+    settings = _settings_for(task_id, task)
     findings: list[dict] = []
     rules_done = False
     # 从不可变的落盘原图整体重跑：一次原子检查点替换全部 findings，
@@ -603,6 +634,7 @@ def halt(task_id: str, timeout: float = 8.0) -> None:
         stop_images(task_id)
         return  # 无需等待远程调用：受守卫的写入无法复活该任务
     _pending_html.pop(task_id, None)
+    _task_settings.pop(task_id, None)
     with _lock:
         event = _stops.get(task_id)
         thread = _threads.get(task_id)
@@ -675,15 +707,19 @@ def stop(task_id: str) -> dict | None:
     return db.get_record(task_id)["task"]
 
 
-def resume(task_id: str) -> dict | None:
+def resume(task_id: str, settings: dict | None = None) -> dict | None:
     rec = db.get_record(task_id)
     if not rec:
         return None
     task = rec["task"]
     if task.get("type") == "images":
+        if settings is not None:
+            _task_settings[task_id] = settings
         return resume_images(task_id)
     if task["status"] != "stopped":
         return task
+    if settings is not None:
+        _task_settings[task_id] = settings
     task["status"] = "running"
     task["finishedAt"] = None
     if task["type"] == "exact":

@@ -49,10 +49,14 @@
 ## 快速开始
 
 ```bash
+# 首次启动前指定管理员密码（不生成随机密码，必须由你指定）
+# Windows PowerShell
+$env:ADMIN_PASSWORD="your-strong-password"
+
 docker compose up --build
 ```
 
-打开 **http://localhost:18271**
+打开 **http://localhost:18271**，用 `admin` + 上面指定的密码登录。
 
 | 入口 | 说明 |
 |------|------|
@@ -77,9 +81,42 @@ $env:VISION_MODEL="gpt-4o-mini"
 docker compose up --build
 ```
 
-也可以在控制台 **Settings** 页直接填写并保存（存于服务端 SQLite，不写入镜像）。
+也可以在控制台 **大模型（Models）** 页直接填写并保存（存于服务端 SQLite，按用户隔离，不写入镜像）。
 
 未配置时系统自动走 **零接入路径**：358 条敏感词规则（七类风险词条） + 四维度正则引擎，报告会如实声明检测覆盖范围。
+
+### 多用户与安全相关环境变量
+
+| 变量 | 说明 |
+|------|------|
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 首次启动引导创建的超级管理员，密码必须由部署者显式指定（**不生成随机密码**）；未设置时不会创建任何账号，日志会提示，设好后重启即可 |
+| `ALLOWED_ORIGINS` | 默认同源部署不开放跨域；确需跨域时逗号分隔显式配置 |
+| `SESSION_COOKIE_SECURE` | 置 `1` 时会话 Cookie 仅走 HTTPS |
+| `SSRF_ALLOW_PRIVATE` | 默认封禁内网/回环地址抓取（SSRF 防护）；本地演示需访问内网时置 `1` |
+
+首次启动后请用管理员账号登录控制台，在「设置」页修改密码并创建普通用户。
+
+### 忘记管理员密码（Docker 重置）
+
+库中已有用户时引导不会重复执行，改环境变量不会重置已有账号的密码。直接在运行中的容器里重置：
+
+```bash
+docker exec ingrid-agent python -c "
+from app.auth import hash_password, reset_login_rate
+from app import db
+
+NEW = 'your-new-password'   # 改成新密码（至少 8 位）
+u = db.get_user_by_name('admin')
+assert u, 'admin not found'
+salt, digest = hash_password(NEW)
+db.update_user(u['id'], password_hash=digest, salt=salt, status='active')
+db.delete_user_sessions(u['id'])   # 踢掉旧会话
+reset_login_rate('admin', '*')     # 清掉登录限流锁定
+print('password reset for user:', u['username'])
+"
+```
+
+重置立即生效，无需重启容器；登录后请再自行修改为正式密码。
 
 ---
 
@@ -119,7 +156,14 @@ docker compose up --build
 | **文本直审（Quick Review）** | 粘贴任意语种文案，立即返回敏感词 / 合规扫描结果与整体评级 |
 | **报告** | 任务级报告含严重度统计、逐条 findings（定位原文 + 法规依据 + 整改建议 + 合规重写）；一键下载 **HTML 可视化报告**（原图热点框高亮违规文字区域 + 检测覆盖声明） |
 | **停止 / 恢复** | 运行中的扫描可 Stop、随时 Resume；服务重启后遗留任务自动标记为 stopped |
-| **设置** | LLM / 视觉模型 / OCR / 扫描参数在线配置，Test Connection 为真实探测 |
+| **多用户认证** | 会话 Cookie + CSRF 防护 + 登录限流；每用户数据（任务/设置/知识库/规则）按属主隔离，越权一律 404；浏览器扩展用 API Token（Bearer）送审 |
+| **组件化仪表盘** | 12 个可编排组件（扫描趋势 / 流水线阶段 / LLM 质量 / 知识库状态 / 风险分布 / 待办等），布局按用户保存 |
+| **人工复核** | finding 六态复核（待复核/已确认/已驳回/需补证据/不确定/已修复），结论独立存储并留痕历史，AI 原文永不被修改 |
+| **法规知识库** | 上传 PDF/TXT/MD/DOCX 法规文档，自动提取分块入 BM25 索引；个人库/公共库（仅 admin 维护）；时效标记与检索测试 |
+| **LLM 输入规则** | 按平台/市场/品类/语言匹配规则，命中时向扫描注入指定知识库与审查侧重提示；任务创建时记录规则版本快照；支持干跑测试 |
+| **管理后台** | admin 专属：用户管理（建/停/删/重置密码）、审计日志、平台总览；最后一个可用管理员受保护不可停用/删除 |
+| **大模型配置** | LLM / 视觉模型 / OCR 三标签页独立配置，Test Connection 为真实探测（视觉模型测试发送程序生成的图片验证理解能力） |
+| **设置** | 合规代理端点、扫描并发/重试/超时参数、界面语言、API Token 管理 |
 
 ---
 
@@ -179,6 +223,14 @@ GET  /api/reports/{id}/html                                             下载 H
 GET  /api/products/{id} | /ocr | /findings | /images/{filename}         商品详情 / OCR / findings / 图片
 GET  /api/findings/{id}                                                 单条 finding
 POST /api/review             { text, platform }                         文本直审
+GET/PUT /api/reviews/{finding_id}                                       人工复核结论（六态 + 历史留痕）
+GET/PUT /api/dashboard/layout                                           仪表盘布局（按用户）
+GET  /api/metrics/{scan-trends|pipeline-stages|llm-quality|kb-status|risk-distribution|todos}
+GET/POST/PUT/DELETE /api/kb[/…]      GET /api/kb-search                 法规知识库与检索测试
+GET/POST/PUT/DELETE /api/rules[/…]   POST /api/rules/test               LLM 输入规则与干跑测试
+POST /api/auth/login|logout        GET /api/auth/me                     认证（CSRF 保护）
+GET/POST/DELETE /api/auth/tokens                                        API Token（浏览器扩展）
+GET/POST/PUT/DELETE /api/admin/users GET /api/admin/audit|overview      管理后台（admin）
 GET/PUT /api/settings        POST /api/settings/test                    设置与真实连通性测试
 GET  /api/health                                                        健康检查
 ```
@@ -198,7 +250,7 @@ cd UI
 python -m http.server 18271
 
 # 测试
-cd Agent && python -m pytest -q          # 后端：80 passed
+cd Agent && python -m pytest -q          # 后端：136 passed
 bun UI/tests/image-review.test.js        # 前端控制器
 ```
 

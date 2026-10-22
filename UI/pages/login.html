@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in · inGrid</title>
+    <link rel="icon" type="image/png" href="../img/icon-black.png" media="(prefers-color-scheme: light)">
+    <link rel="icon" type="image/png" href="../img/icon-white.png" media="(prefers-color-scheme: dark)">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist-mono@5/index.css">
+    <link rel="stylesheet" href="../css/app.css">
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+</head>
+<body class="min-h-screen font-sans antialiased">
+  <div class="login-wrap">
+    <form class="card login-card" id="login-form" autocomplete="on">
+      <div class="login-brand">
+        <img class="brand-logo" src="../img/icon-black.png" alt="inGrid">
+        <img class="brand-logo brand-logo-inverse" src="../img/icon-white.png" alt="" aria-hidden="true">
+        <strong>inGrid</strong>
+      </div>
+      <div class="stack" style="text-align:center">
+        <span class="section-title" data-i18n="Sign in">Sign in</span>
+        <span class="subtitle" data-i18n="Sign in to your compliance console">登录你的合规审查控制台</span>
+      </div>
+      <div class="field">
+        <label class="label" for="username" data-i18n="Username">用户名</label>
+        <input class="input" id="username" name="username" autocomplete="username" required autofocus>
+      </div>
+      <div class="field">
+        <label class="label" for="password" data-i18n="Password">密码</label>
+        <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <p class="image-error hidden" id="login-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary w-full" id="login-submit">
+        <i class="ic" data-lucide="log-in"></i> <span data-i18n="Sign in">登录</span>
+      </button>
+      <span class="hint" style="text-align:center" data-i18n="Contact your administrator if you forgot the password">忘记密码请联系管理员重置</span>
+    </form>
+  </div>
+  <script src="../js/login.js"></script>
+  <script>lucide.createIcons();</script>
+</body>
+</html>

@@ -142,7 +142,7 @@ async function main() {
   await test('DOM contracts and upload card below Quick Review', () => {
     const required = {
       'pages/search.html': ['form-review', 'form-images', 'image-dropzone', 'image-files', 'image-previews', 'image-consent', 'btn-images', 'image-result'],
-      'pages/settings.html': ['vision-settings', 'vision-provider', 'vision-key', 'vision-base', 'vision-model', 'test-vision', 'vision-test-result'],
+      'pages/models.html': ['vision-settings', 'vision-provider', 'vision-key', 'vision-base', 'vision-model', 'test-vision', 'vision-test-result'],
       'pages/projects.html': ['f-type', 'table'], 'pages/reports.html': ['f-type', 'table'],
       'pages/report-detail.html': ['report-view', 'product-view']
     };
@@ -171,9 +171,11 @@ async function main() {
     vm.runInContext(source('services/db.js'), c);
     vm.runInContext(source('services/scanService.js'), c);
     await c.window.CP.scanService.createImageScan([jpeg()], { productName: 'Product', brand: 'Brand', description: 'Desc', platform: 'Amazon' });
-    assert.equal(requests[0].url, '/api/scans/images');
-    assert.equal(requests[0].options.headers['Content-Type'], undefined);
-    assert.deepEqual(requests[0].options.body.entries.map((entry) => entry[0]), ['files', 'productName', 'brand', 'description', 'platform']);
+    // 首个请求是会话探测（/api/auth/me），业务请求随后发出
+    const upload = requests.find((entry) => entry.url === '/api/scans/images');
+    assert(upload, 'expected an upload request to /api/scans/images');
+    assert.equal(upload.options.headers['Content-Type'], undefined);
+    assert.deepEqual(upload.options.body.entries.map((entry) => entry[0]), ['files', 'productName', 'brand', 'description', 'platform']);
     c.fetch = async () => ({ status: 404, ok: false, json: async () => ({ detail: 'missing' }) });
     assert.equal(await c.window.CP.api.get('/missing'), null);
     await assert.rejects(c.window.CP.api.post('/missing'), /missing/);
@@ -271,7 +273,7 @@ async function main() {
       saveSettings: async (settings) => { saved = settings; },
       testConnection: async (kind, config) => { tests.push([kind, config]); return { ok: true, message: 'image understood', latencyMs: 5 }; }
     };
-    runController(h, 'settings'); await flush();
+    runController(h, 'models'); await flush();
     assert.equal(h.get('vision-key').value, 'vision-secret');
     h.get('vision-model').value = 'other-vision'; h.get('save').events.click(); await flush();
     assert.equal(saved.vision.model, 'other-vision'); assert.equal(saved.llm.model, 'text-model');

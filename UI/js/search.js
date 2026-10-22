@@ -123,7 +123,7 @@
     }).join('');
     var bytes = state.images.reduce(function (sum, item) { return sum + item.file.size; }, 0);
     el('image-count').textContent = state.images.length ? state.images.length + ' / 8 张 · ' + (bytes / 1048576).toFixed(2) + ' / 32 MiB' : '尚未选择图片';
-    el('btn-images').disabled = state.imageBusy || !state.images.length || !el('image-consent').checked;
+    el('btn-images').disabled = state.imageBusy || !state.images.length;
   }
 
   async function addImages(files) {
@@ -203,7 +203,7 @@
   async function submitImages(e) {
     e.preventDefault();
     if (state.imageBusy) return;
-    if (!state.images.length || !el('image-consent').checked) { imageError('请选择图片并确认外发隐私及费用说明。'); return; }
+    if (!state.images.length) { imageError('请先选择要审查的图片。'); return; }
     state.imageBusy = true;
     el('image-fields').disabled = true;
     imageError('');
@@ -219,7 +219,6 @@
       if (!task || !task.id) throw new Error('服务器未返回任务 ID，请先检查项目页，避免重复上传。');
       state.imageTaskId = task.id;
       releaseImages();
-      el('image-consent').checked = false;
       renderImagePreviews();
       pollImageTask();
       refreshBanner().catch(function () {});
@@ -234,7 +233,6 @@
   function initImages() {
     el('image-platform').innerHTML = '<option value="">未指定</option>' + store.PLATFORMS.map(function (p) { return '<option>' + ui.esc(p) + '</option>'; }).join('');
     el('image-files').addEventListener('change', function () { addImages(this.files); });
-    el('image-consent').addEventListener('change', renderImagePreviews);
     el('image-previews').addEventListener('click', function (e) {
       var button = e.target.closest('[data-remove-image]');
       if (!button || state.imageBusy) return;

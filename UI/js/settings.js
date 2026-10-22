@@ -1,5 +1,7 @@
 /* inGrid — Settings page controller.
- * Edits LLM / OCR / Compliance Agent / Scanner / Preferences configuration.
+ * 偏好 / Compliance Agent / Scanner / API Token。
+ * 模型配置（LLM / Vision / OCR）已迁至 models.html（Improvement.md §6）；
+ * 保存时从缓存带回模型段落，避免覆盖。
  * 自动保存：编辑后防抖保存；离开页面（pagehide）兜底保存。
  */
 (function () {
@@ -18,29 +20,11 @@
 
   var ready = false;       // 初始加载完成前不触发自动保存
   var saveTimer = null;
-
-  function populateProviders() {
-    ['llm', 'vision', 'ocr'].forEach(function (kind) {
-      el(kind + '-provider').innerHTML = svc.PROVIDERS[kind].map(function (p) {
-        return '<option>' + ui.esc(p) + '</option>';
-      }).join('');
-    });
-  }
+  var cached = null;       // 服务端完整设置（模型段落原样带回）
 
   function load() {
     return svc.getSettings().then(function (s) {
-      el('llm-provider').value = s.llm.provider;
-      el('llm-key').value = s.llm.apiKey || '';
-      el('llm-base').value = s.llm.baseUrl || '';
-      el('llm-model').value = s.llm.model || '';
-      el('vision-provider').value = s.vision.provider;
-      el('vision-key').value = s.vision.apiKey || '';
-      el('vision-base').value = s.vision.baseUrl || '';
-      el('vision-model').value = s.vision.model || '';
-      el('ocr-provider').value = s.ocr.provider;
-      el('ocr-key').value = s.ocr.apiKey || '';
-      el('ocr-base').value = s.ocr.baseUrl || '';
-      el('ocr-model').value = s.ocr.model || '';
+      cached = s;
       el('agent-endpoint').value = s.agent.endpoint || '';
       el('agent-key').value = s.agent.apiKey || '';
       el('scanner-timeout').value = s.scanner.timeout;
@@ -66,19 +50,12 @@
   }
 
   function collect() {
+    var base = cached || {};
     return {
-      llm: {
-        provider: val('llm-provider'), apiKey: val('llm-key'),
-        baseUrl: val('llm-base'), model: val('llm-model')
-      },
-      vision: {
-        provider: val('vision-provider'), apiKey: val('vision-key'),
-        baseUrl: val('vision-base'), model: val('vision-model')
-      },
-      ocr: {
-        provider: val('ocr-provider'), apiKey: val('ocr-key'),
-        baseUrl: val('ocr-base'), model: val('ocr-model')
-      },
+      /* 模型段落在 models.html 维护，这里原样带回 */
+      llm: base.llm || {},
+      vision: base.vision || {},
+      ocr: base.ocr || {},
       agent: { endpoint: val('agent-endpoint'), apiKey: val('agent-key'), status: 'unknown' },
       scanner: {
         timeout: parseInt(val('scanner-timeout'), 10) || 30000,
@@ -100,7 +77,7 @@
       var ts = new Date();
       var hh = String(ts.getHours()).padStart(2, '0');
       var mm = String(ts.getMinutes()).padStart(2, '0');
-      note(t('Auto-saved') + ' ' + hh + ':' + mm + ' \u00b7 ' + t('Changes are saved automatically.'));
+      note(t('Auto-saved') + ' ' + hh + ':' + mm + ' · ' + t('Changes are saved automatically.'));
       if (!silent) ui.toast(t('Settings saved'));
     }).catch(function (err) {
       note('保存失败：' + err.message);
@@ -112,7 +89,7 @@
   function scheduleAutoSave() {
     if (!ready) return;
     clearTimeout(saveTimer);
-    note(t('Saving\u2026'));
+    note(t('Saving…'));
     saveTimer = setTimeout(function () { persist(true); }, 700);
   }
 
@@ -129,31 +106,21 @@
     } catch (e) {}
   }
 
-  function testConnection(kind) {
-    var config;
-    var btn = el('test-' + kind);
+  function testAgent() {
+    var btn = el('test-agent');
     if (btn.disabled || !ready) return;
-    if (kind === 'vision' && !window.confirm('\u5c06\u5411\u5f53\u524d\u89c6\u89c9 API \u53d1\u9001\u7a0b\u5e8f\u751f\u6210\u7684\u6d4b\u8bd5\u56fe\u7247\uff0c\u53ef\u80fd\u4ea7\u751f\u6a21\u578b\u8d39\u7528\u3002\u662f\u5426\u7ee7\u7eed\uff1f')) return;
-    if (kind === 'agent') config = { endpoint: val('agent-endpoint'), apiKey: val('agent-key') };
-    else config = {
-      provider: val(kind + '-provider'), baseUrl: val(kind + '-base'),
-      endpoint: val(kind + '-base'), apiKey: val(kind + '-key'), model: val(kind + '-model')
-    };
+    var config = { endpoint: val('agent-endpoint'), apiKey: val('agent-key') };
     var orig = btn.innerHTML;
-    var result = kind === 'vision' ? el('vision-test-result') : null;
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> ' + t('Testing\u2026');
-    if (result) result.textContent = '\u6b63\u5728\u9a8c\u8bc1\u56fe\u7247\u7406\u89e3\u80fd\u529b\u2026';
-    svc.testConnection(kind, config).then(function (res) {
-      if (!res) throw new Error('\u6d4b\u8bd5\u63a5\u53e3\u672a\u8fd4\u56de\u7ed3\u679c\u3002');
-      if (kind === 'agent') renderAgentStatus(res.ok ? 'connected' : 'failed');
-      var message = (res.ok ? '\u6210\u529f\uff1a' : '\u5931\u8d25\uff1a') + res.message + (res.latencyMs != null ? ' (' + res.latencyMs + 'ms)' : '');
-      if (result) result.textContent = message;
-      ui.toast((kind === 'agent' ? 'Agent' : kind.toUpperCase()) + ': ' + message);
+    btn.innerHTML = '<span class="spinner"></span> ' + t('Testing…');
+    svc.testConnection('agent', config).then(function (res) {
+      if (!res) throw new Error('测试接口未返回结果。');
+      renderAgentStatus(res.ok ? 'connected' : 'failed');
+      var message = (res.ok ? '成功：' : '失败：') + res.message + (res.latencyMs != null ? ' (' + res.latencyMs + 'ms)' : '');
+      ui.toast('Agent: ' + message);
     }).catch(function (err) {
-      if (kind === 'agent') renderAgentStatus('failed');
-      if (result) result.textContent = '\u6d4b\u8bd5\u5931\u8d25\uff1a' + err.message;
-      ui.toast('\u6d4b\u8bd5\u5931\u8d25\uff1a' + err.message);
+      renderAgentStatus('failed');
+      ui.toast('测试失败：' + err.message);
     }).finally(function () {
       btn.disabled = false;
       btn.innerHTML = orig;
@@ -163,16 +130,12 @@
 
   function init() {
     ui.setActiveNav('settings');
-    populateProviders();
     load().then(function () {
       ready = true;
     }).catch(function (err) { note('设置加载失败：' + err.message); });
 
     el('save').addEventListener('click', function () { if (ready) persist(false); });
-    el('test-vision').addEventListener('click', function () { testConnection('vision'); });
-    el('test-llm').addEventListener('click', function () { testConnection('llm'); });
-    el('test-ocr').addEventListener('click', function () { testConnection('ocr'); });
-    el('test-agent').addEventListener('click', function () { testConnection('agent'); });
+    el('test-agent').addEventListener('click', testAgent);
 
     /* 自动保存：任意字段编辑后防抖保存 */
     var content = document.querySelector('.content');
@@ -191,4 +154,68 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
+})();
+
+/* ---- API Token 管理（浏览器扩展用） ---- */
+(function () {
+  'use strict';
+  var card = document.getElementById('api-tokens-card');
+  if (!card) return;
+  var ui = window.CP.ui;
+  var listEl = document.getElementById('token-list');
+  var newWrap = document.getElementById('token-new');
+  var newValue = document.getElementById('token-new-value');
+
+  function t(k) { return (window.CP.i18n && window.CP.i18n.t) ? window.CP.i18n.t(k) : k; }
+
+  function render(tokens) {
+    listEl.innerHTML = '';
+    if (!tokens || !tokens.length) {
+      listEl.innerHTML = '<div class="empty" style="padding:1.2rem"><span class="subtitle">' +
+        ui.esc(t('No tokens yet — generate one for the browser extension')) + '</span></div>';
+      return;
+    }
+    tokens.forEach(function (tok) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML =
+        '<div class="cell-main"><span class="cell-title">' + ui.esc(tok.name || 'token') + '</span>' +
+        '<span class="cell-sub">' + ui.esc(tok.id) + ' · ' + ui.esc(t('Created')) + ' ' + ui.esc(ui.fmtTime(tok.created_at)) +
+        (tok.last_used_at ? ' · ' + ui.esc(t('Last used')) + ' ' + ui.esc(ui.fmtAgo(tok.last_used_at)) : '') + '</span></div>' +
+        '<button type="button" class="icon-btn danger" title="' + ui.esc(t('Revoke')) + '"><i class="ic" data-lucide="trash-2"></i></button>';
+      row.querySelector('button').addEventListener('click', function () {
+        window.CP.api.del('/api/auth/tokens/' + encodeURIComponent(tok.id)).then(function () {
+          ui.toast(t('Token revoked'));
+          load();
+        }).catch(function (e) { ui.toast(e.message || String(e)); });
+      });
+      listEl.appendChild(row);
+    });
+    ui.refreshIcons();
+  }
+
+  function load() {
+    window.CP.api.get('/api/auth/tokens').then(render).catch(function () { render([]); });
+  }
+
+  document.getElementById('token-create').addEventListener('click', function () {
+    window.CP.api.post('/api/auth/tokens', { name: 'browser-extension' }).then(function (tok) {
+      newValue.value = tok.token;
+      newWrap.classList.remove('hidden');
+      load();
+    }).catch(function (e) { ui.toast(e.message || String(e)); });
+  });
+
+  document.getElementById('token-copy').addEventListener('click', function () {
+    newValue.select();
+    var done = function () { ui.toast(t('Copied')); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(newValue.value).then(done, function () { document.execCommand('copy'); done(); });
+    } else {
+      document.execCommand('copy');
+      done();
+    }
+  });
+
+  load();
 })();

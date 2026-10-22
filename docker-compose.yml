@@ -5,6 +5,10 @@ services:
     build: ./Agent
     container_name: ingrid-agent
     environment:
+      # 首个管理员（首次启动且库中无用户时创建）：必须显式指定 ADMIN_PASSWORD，
+      # 不生成随机密码；未设置时日志会提示，设好后重启容器即可
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       # LLM 增强（可选）：不配则自动走内置规则引擎，系统仍可完整运行
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}

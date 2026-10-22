@@ -3,16 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <style>
-  body { width: 260px; margin: 0; padding: 14px; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #141416; color: #e7e9ee; }
+  body { width: 280px; margin: 0; padding: 14px; font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #141416; color: #e7e9ee; }
   h1 { font-size: 13px; margin: 0 0 10px; }
-  label { font-size: 11px; color: #969eac; display: block; margin-bottom: 4px; }
+  label { font-size: 11px; color: #969eac; display: block; margin: 10px 0 4px; }
   input { width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 8px; border: 1px solid #303136; background: #1d1e20; color: #e7e9ee; font-size: 12px; outline: none; }
-  input:focus { border-color: #665efd; }
-  button { margin-top: 10px; width: 100%; padding: 8px; border: none; border-radius: 8px; background: #665efd; color: #fff; font-size: 12px; cursor: pointer; }
+  input:focus { border-color: #8f86ff; }
+  button { margin-top: 12px; width: 100%; padding: 8px; border: none; border-radius: 8px; background: #e7e9ee; color: #141416; font-size: 12px; font-weight: 600; cursor: pointer; }
   button:hover { filter: brightness(1.1); }
   .row { margin-top: 10px; font-size: 11px; color: #969eac; display: flex; justify-content: space-between; align-items: center; }
-  .row a { color: #8f86ff; text-decoration: none; }
+  .row a { color: #a3a3a3; text-decoration: none; }
   .row a:hover { text-decoration: underline; }
+  .hint { margin-top: 8px; font-size: 10px; color: #6b7280; line-height: 1.5; }
   #saved { color: #22c55e; visibility: hidden; }
 </style>
 </head>
@@ -20,6 +21,9 @@
   <h1>inGrid · 页面直送</h1>
   <label for="backend">后端地址</label>
   <input id="backend" type="text" placeholder="http://localhost:18271" spellcheck="false">
+  <label for="token">API Token</label>
+  <input id="token" type="password" placeholder="igk_…" spellcheck="false" autocomplete="off">
+  <div class="hint">Token 在控制台「设置 → API Token」中生成，只显示一次；送审任务将归属该 Token 对应的账号。</div>
   <button id="save" type="button">保存</button>
   <div class="row">
     <a id="open-app" href="http://localhost:18271" target="_blank" rel="noopener">打开控制台 →</a>

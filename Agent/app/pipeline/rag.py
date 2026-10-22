@@ -92,19 +92,39 @@ def _index():
     return chunks, bm25
 
 
-def retrieve(query: str, k: int = 6) -> list[dict]:
-    """返回与 query 最相关的知识块 [{source, heading, text, score}]。"""
-    chunks, bm25 = _index()
-    if not bm25:
-        return []
+def retrieve(query: str, k: int = 6, owner_id: str | None = None, kb_ids: list[str] | None = None) -> list[dict]:
+    """返回与 query 最相关的知识块 [{source, heading, text, score}]。
+
+    检索范围 = 内置 references/ 库 + 当前用户的个人库与公共库文档（Improvement.md 4.2）。
+    - owner_id 为空时只检索内置库；
+    - kb_ids 非空时用户文档收窄到指定知识库（内置库始终包含）；
+    - 用户文档 chunk 每次从 SQLite 现取（不写缓存，增删文档即时生效）。
+    """
+    from .. import db
+
     q_tokens = _tokenize(query)
-    scored = [(bm25.score(q_tokens, i), i) for i in range(len(chunks))]
-    scored.sort(reverse=True)
-    return [
-        {**chunks[i], "score": round(s, 3)}
-        for s, i in scored[:k]
-        if s > 0
-    ]
+    scored: list[tuple[float, int, list]] = []
+
+    chunks, bm25 = _index()
+    if bm25:
+        scored.extend((bm25.score(q_tokens, i), i, chunks) for i in range(len(chunks)))
+
+    user_chunks = db.kb_chunks_for_retrieval(owner_id, kb_ids) if (owner_id or kb_ids) else []
+    if user_chunks:
+        user_bm25 = _BM25([_tokenize(c["heading"] + "\n" + c["text"]) for c in user_chunks])
+        scored.extend((user_bm25.score(q_tokens, i), i, user_chunks) for i in range(len(user_chunks)))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    out = []
+    for s, i, pool in scored:
+        if s <= 0 or len(out) >= k:
+            continue
+        hit = {**pool[i], "score": round(s, 3)}
+        # 时效性标记透传：可能过期的法规在检索结果中显式标注（Improvement.md 4.3）
+        if hit.get("flaggedOutdated"):
+            hit["text"] = "【待核验：该法规可能已过期】\n" + hit["text"]
+        out.append(hit)
+    return out
 
 
 def knowledge_stats() -> dict:

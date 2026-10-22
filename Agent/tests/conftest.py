@@ -15,9 +15,28 @@ for name in ("LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "VISION_API_KEY", "VISI
     os.environ.pop(name, None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import db, engine
+from app import auth, db, engine
 from app.config import IMAGES_DIR
 from app.pipeline import llm, ocr
+
+
+@pytest.fixture(scope="session")
+def test_user():
+    """全部既有测试共用的属主用户（通过 dependency_overrides 注入，不走登录流程）。"""
+    salt, digest = auth.hash_password("test-password-123")
+    return db.create_user(username="tester", password_hash=digest, salt=salt, role="admin")
+
+
+@pytest.fixture(autouse=True)
+def authenticated(test_user):
+    """既有测试聚焦业务逻辑：默认以 test_user 身份注入认证依赖。
+    认证/越权行为本身的测试在自己的用例里清除 overrides 后走真实登录流程。"""
+    from app.main import app
+
+    app.dependency_overrides[auth.current_user] = lambda: test_user
+    app.dependency_overrides[auth.require_csrf] = lambda: None
+    yield
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture(scope="session", autouse=True)

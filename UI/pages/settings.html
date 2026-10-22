@@ -67,7 +67,13 @@
         <a class="nav-link" href="search.html" data-nav-key="new"><i class="ic" data-lucide="plus-circle"></i> <span data-i18n="New">New</span></a>
         <a class="nav-link" href="projects.html" data-nav-key="projects"><i class="ic" data-lucide="activity"></i> <span data-i18n="Projects">Projects</span></a>
         <a class="nav-link" href="reports.html" data-nav-key="reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <a class="nav-link" href="review.html" data-nav-key="review"><i class="ic" data-lucide="clipboard-check"></i> <span data-i18n="Review Queue">Review Queue</span></a>
+        <div class="nav-sep" aria-hidden="true"></div>
+        <a class="nav-link" href="kb.html" data-nav-key="kb"><i class="ic" data-lucide="book-open"></i> <span data-i18n="KB">KB</span></a>
+        <a class="nav-link" href="rules.html" data-nav-key="rules"><i class="ic" data-lucide="sliders-horizontal"></i> <span data-i18n="LLM Rules">LLM Rules</span></a>
+        <a class="nav-link" href="models.html" data-nav-key="models"><i class="ic" data-lucide="cpu"></i> <span data-i18n="Models">Models</span></a>
         <a class="nav-link" href="settings.html" data-nav-key="settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
+        <a class="nav-link" href="admin.html" data-nav-key="admin" id="nav-admin" hidden><i class="ic" data-lucide="shield-check"></i> <span data-i18n="Admin">Admin</span></a>
       </nav>
     </aside>
     <main class="main">
@@ -84,7 +90,7 @@
       <div class="content">
         <div class="page-head">
           <h1 data-i18n="Settings">Settings</h1>
-          <span data-i18n="Configure LLM, OCR, compliance agent and scanner">Configure LLM, OCR, compliance agent and scanner</span>
+          <span data-i18n="Configure the compliance agent, scanner runtime and interface preferences">Configure the compliance agent, scanner runtime and interface preferences</span>
         </div>
         <div class="card">
           <div class="card-head">
@@ -102,88 +108,6 @@
                 <option value="en">English</option>
                 <option value="zh">中文</option>
               </select>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="stack">
-              <span class="meta" data-i18n="Language Model">Language Model</span>
-              <span class="section-title" data-i18n="LLM Provider">LLM Provider</span>
-              <span class="subtitle" data-i18n="Model used for compliance analysis of product listings.">Model used for compliance analysis of product listings.</span>
-            </div>
-          </div>
-          <hr class="hr">
-          <div class="form-grid">
-            <div class="field">
-              <label class="label" for="llm-provider" data-i18n="Provider">Provider</label>
-              <select class="select" id="llm-provider"></select>
-            </div>
-            <div class="field">
-              <label class="label" for="llm-model" data-i18n="Model">Model</label>
-              <input class="input mono" id="llm-model" type="text" placeholder="gpt-4o-mini" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="llm-base" data-i18n="Base URL">Base URL</label>
-              <input class="input mono" id="llm-base" type="text" placeholder="https://api.openai.com/v1" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="llm-key" data-i18n="API Key">API Key</label>
-              <input class="input mono" id="llm-key" type="password" placeholder="sk-..." autocomplete="off">
-            </div>
-            <div class="field">
-              <button type="button" class="btn btn-secondary" id="test-llm"><i class="ic" data-lucide="plug-zap"></i> <span data-i18n="Test Connection">Test Connection</span></button>
-            </div>
-          </div>
-        </div>
-
-        <section class="card" id="vision-settings" aria-labelledby="vision-title">
-          <div class="card-head"><div class="stack">
-            <span class="meta">Vision Model · Independent Configuration</span>
-            <h2 class="section-title" id="vision-title" style="margin:0">独立视觉模型</h2>
-            <span class="subtitle">仅用于上传图片的画面审查，不复用或替换上方文本模型设置。接口需支持 OpenAI-compatible chat-completions 多模态图片输入。</span>
-          </div></div>
-          <hr class="hr">
-          <div class="form-grid">
-            <div class="field"><label class="label" for="vision-provider">Provider</label><select class="select" id="vision-provider"></select></div>
-            <div class="field"><label class="label" for="vision-model">Model</label><input class="input mono" id="vision-model" type="text" autocomplete="off" placeholder="填写支持图片输入的模型 ID"></div>
-            <div class="field"><label class="label" for="vision-base">Base URL</label><input class="input mono" id="vision-base" type="url" autocomplete="off" placeholder="填写兼容接口地址，通常以 /v1 结尾"></div>
-            <div class="field"><label class="label" for="vision-key">API Key</label><input class="input mono" id="vision-key" type="password" autocomplete="off"></div>
-            <div class="field full"><p class="hint" id="vision-test-note">能力测试会向当前填写的视觉 API 发送程序生成的测试图片，验证模型确实理解图片，而不是只检查连接；可能产生费用。不会使用您上传的商品图片。</p></div>
-            <div class="field"><button type="button" class="btn btn-secondary" id="test-vision" aria-describedby="vision-test-note"><i class="ic" data-lucide="scan-eye"></i> 测试图片理解能力（可能收费）</button></div>
-          </div>
-          <div id="vision-test-result" class="hint mt-3" role="status" aria-live="polite"></div>
-        </section>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="stack">
-              <span class="meta" data-i18n="Optical Character Recognition">Optical Character Recognition</span>
-              <span class="section-title" data-i18n="OCR Provider">OCR Provider</span>
-              <span class="subtitle" data-i18n="Engine used to extract text from product images.">Engine used to extract text from product images.</span>
-            </div>
-          </div>
-          <hr class="hr">
-          <div class="form-grid">
-            <div class="field">
-              <label class="label" for="ocr-provider" data-i18n="Provider">Provider</label>
-              <select class="select" id="ocr-provider"></select>
-            </div>
-            <div class="field">
-              <label class="label" for="ocr-model" data-i18n="Model">Model</label>
-              <input class="input mono" id="ocr-model" type="text" placeholder="default" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="ocr-base" data-i18n="Base URL">Base URL</label>
-              <input class="input mono" id="ocr-base" type="text" placeholder="https://ocr.example.com" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="ocr-key" data-i18n="API Key">API Key</label>
-              <input class="input mono" id="ocr-key" type="password" placeholder="sk-..." autocomplete="off">
-            </div>
-            <div class="field">
-              <button type="button" class="btn btn-secondary" id="test-ocr"><i class="ic" data-lucide="plug-zap"></i> <span data-i18n="Test Connection">Test Connection</span></button>
             </div>
           </div>
         </div>
@@ -242,6 +166,28 @@
           </div>
         </div>
 
+        <div class="card" id="api-tokens-card">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta">API Tokens</span>
+              <span class="section-title" data-i18n="API Tokens">API Token</span>
+              <span class="subtitle" data-i18n="Tokens let the browser extension submit pages under your account. The plaintext is shown only once at creation.">浏览器扩展凭 Token 以你的账号送审页面；明文仅在创建时显示一次，请立即复制保存。</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="token-create"><i class="ic" data-lucide="plus"></i> <span data-i18n="Generate token">生成 Token</span></button>
+          </div>
+          <hr class="hr">
+          <div id="token-new" class="hidden stack">
+            <div class="field">
+              <label class="label" data-i18n="New token (copy now — shown once)">新 Token（仅显示一次，请立即复制）</label>
+              <div class="flex gap-2">
+                <input class="input mono grow" id="token-new-value" type="text" readonly>
+                <button type="button" class="btn btn-ghost btn-sm" id="token-copy"><i class="ic" data-lucide="copy"></i> <span data-i18n="Copy">复制</span></button>
+              </div>
+            </div>
+          </div>
+          <div class="stack" id="token-list"></div>
+        </div>
+
         <div class="flex items-center justify-between">
           <span class="tiny" id="autosave-note" data-i18n="Changes are saved automatically.">Changes are saved automatically.</span>
           <button type="button" class="btn btn-primary" id="save"><i class="ic" data-lucide="save"></i> <span data-i18n="Save Settings">Save Settings</span></button>
@@ -251,9 +197,6 @@
   </div>
 
   <script src="../services/db.js"></script>
-  <script src="../services/scanService.js"></script>
-  <script src="../services/productService.js"></script>
-  <script src="../services/reportService.js"></script>
   <script src="../services/settingsService.js"></script>
   <script src="../js/i18n.js"></script>
   <script src="../js/common.js"></script>

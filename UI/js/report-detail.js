@@ -36,6 +36,19 @@
       '</div>';
   }
 
+  /* ---------- LLM 输入规则快照提示（Improvement.md 5.2：向用户提示原因） ---------- */
+  function llmRulesRow(task) {
+    var lr = task.llmRules;
+    if (!lr || !lr.status) return '';
+    var val;
+    if (lr.status === 'matched' && lr.matched && lr.matched.length) {
+      val = lr.matched.map(function (m) { return ui.esc(m.name) + ' <span class="meta">v' + m.version + '</span>'; }).join('、');
+    } else {
+      val = ui.esc(lr.reason || '使用默认配置');
+    }
+    return '<div class="kv-item full"><span class="kv-key">LLM 输入规则</span><span class="kv-val">' + val + '</span></div>';
+  }
+
   function renderFindings(findings) {
     if (!findings || !findings.length) {
       return '<div class="empty"><i class="ic ic-lg" data-lucide="shield-check"></i><span>' + t('No compliance findings') + '</span></div>';
@@ -216,6 +229,7 @@
       '  <div class="kv-item"><span class="kv-key">' + t('End Time') + '</span><span class="kv-val">' + ui.fmtTime(task.finishedAt) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Duration') + '</span><span class="kv-val">' + (task.startedAt && task.finishedAt ? ui.fmtDuration(task.finishedAt - task.startedAt) : '—') + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Findings') + '</span><span class="kv-val num">' + (task.findingsCount || 0) + '</span></div>' +
+      llmRulesRow(task) +
       '</div></div>';
 
     if (p) {
@@ -248,6 +262,7 @@
       '  <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(t(task.status)) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Start Time') + '</span><span class="kv-val">' + ui.fmtTime(task.startedAt) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('End Time') + '</span><span class="kv-val">' + ui.fmtTime(task.finishedAt) + '</span></div>' +
+      llmRulesRow(task) +
       '</div></div>';
 
     html += '<hr class="hr"><div class="grid-3">' +
@@ -343,6 +358,7 @@
       (complete ? '配置的审查流程已完成' : '审查不完整 · 不可判定通过') + '</span></div></div><hr class="hr">' +
       '<div class="kv"><div class="kv-item"><span class="kv-key">实际审查路径</span><span class="kv-val">' + ui.esc(coverage.path || '未记录') + '</span></div>' +
       '<div class="kv-item"><span class="kv-key">平台</span><span class="kv-val">' + ui.esc(task.platform || '未指定') + '</span></div>' +
+      llmRulesRow(task) +
       '<div class="kv-item"><span class="kv-key">已执行检查</span>' + coverageList(coverage.checked, '尚未记录已执行检查') + '</div>' +
       '<div class="kv-item"><span class="kv-key">未覆盖检查</span>' + coverageList(coverage.not_checked, '以实际覆盖记录为准') + '</div></div>' +
       (task.error ? '<p class="image-error">' + ui.esc(task.error) + '</p>' : '') +

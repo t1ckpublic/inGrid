@@ -359,15 +359,15 @@ def test_stop_resume_old_response_cannot_overwrite_or_duplicate(monkeypatch):
     assert rec["task"]["findingsCount"] == 1
 
 
-def test_delete_inflight_provider_does_not_wait_or_recreate(monkeypatch):
+def test_delete_inflight_provider_does_not_wait_or_recreate(monkeypatch, test_user):
     entered, release = threading.Event(), threading.Event()
-    db.save_settings({"vision": VISION, "llm": {}})
+    db.save_settings({"vision": VISION, "llm": {}}, test_user["id"])
     def chat(*args, **kwargs):
         entered.set()
         assert release.wait(3)
         return json.dumps({"issues": [ISSUE]})
     monkeypatch.setattr(llm, "chat", chat)
-    task = engine.create_images([png()])
+    task = engine.create_images([png()], owner_id=test_user["id"])
     assert entered.wait(3)
     product_id = db.get_record(task["id"])["productList"][0]["id"]
     started = time.monotonic()

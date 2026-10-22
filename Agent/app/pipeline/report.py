@@ -201,7 +201,7 @@ def render_report_html(task_id: str) -> str | None:
     rec = db.get_record(task_id)
     if not rec:
         return None
-    settings = db.get_settings()
+    settings = db.get_settings(rec["task"].get("ownerId"))
     data = build_report_data(rec["task"], rec["productList"], rec["findingList"], settings)
 
     if str(SCRIPTS_DIR) not in sys.path:

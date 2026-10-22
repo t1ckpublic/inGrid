@@ -30,30 +30,89 @@
       .map(function (name) { return { name: name, status: 'pending', startedAt: null, finishedAt: null }; });
   }
 
-  /* ---------------- REST helper ---------------- */
-  function request(method, path, body) {
-    var opts = { method: method, headers: { 'Accept': 'application/json' } };
-    if (body !== undefined) {
-      if (typeof FormData !== 'undefined' && body instanceof FormData) {
-        opts.body = body; // boundary 由浏览器自动生成
-      } else {
-        opts.headers['Content-Type'] = 'application/json';
-        opts.body = JSON.stringify(body);
-      }
+  /* ---------------- 会话与 REST helper ----------------
+   * 所有 API 请求先确保已登录：未登录（401）跳转登录页并携带 next 回跳地址。
+   * 写请求自动附带与会话绑定的 X-CSRF-Token。
+   */
+  var sessionPromise = null;
+
+  function loginUrl() {
+    var next = window.location.pathname.split('/').pop() + window.location.search;
+    return 'login.html' + (next && next !== 'login.html' ? '?next=' + encodeURIComponent(next) : '');
+  }
+
+  function redirectToLogin() {
+    sessionPromise = null;
+    window.location.href = loginUrl();
+  }
+
+  function ensureSession() {
+    if (!sessionPromise) {
+      sessionPromise = fetch('/api/auth/me', { headers: { 'Accept': 'application/json' } })
+        .then(function (res) {
+          if (res.status === 401) {
+            window.location.href = loginUrl();
+            throw new Error('Not authenticated');
+          }
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          window.CP.session = data;
+          return data;
+        })
+        .catch(function (err) {
+          sessionPromise = null;
+          throw err;
+        });
     }
-    return fetch(path, opts).then(function (res) {
-      if (res.status === 404 && method === 'GET') return null;
-      if (!res.ok) {
+    return sessionPromise;
+  }
+
+  function errorMessage(data, status) {
+    var detail = data && data.detail;
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+      return detail.map(function (item) { return item.msg || '请求参数无效'; }).join('; ');
+    }
+    return 'HTTP ' + status;
+  }
+
+  /* 单个请求返回 401 只说明"这次调用未被认证"：先复核会话是否真的失效，
+     确认真失效才跳登录页，避免个别接口的 401 把已登录用户直接踢出。 */
+  function confirmSessionGone(error) {
+    return fetch('/api/auth/me', { headers: { 'Accept': 'application/json' } })
+      .then(function (probe) {
+        if (probe.status === 401) redirectToLogin();
+        throw error;
+      })
+      .catch(function () { throw error; });
+  }
+
+  function request(method, path, body) {
+    return ensureSession().then(function (session) {
+      var opts = { method: method, headers: { 'Accept': 'application/json' } };
+      if (method !== 'GET' && session && session.csrf) {
+        opts.headers['X-CSRF-Token'] = session.csrf;
+      }
+      if (body !== undefined) {
+        if (typeof FormData !== 'undefined' && body instanceof FormData) {
+          opts.body = body; // boundary 由浏览器自动生成
+        } else {
+          opts.headers['Content-Type'] = 'application/json';
+          opts.body = JSON.stringify(body);
+        }
+      }
+      return fetch(path, opts).then(function (res) {
+        if (res.status === 404 && method === 'GET') return null;
+        if (res.ok) return res.json();
         return res.json().catch(function () { return {}; }).then(function (data) {
-          var detail = data.detail;
-          var message = typeof detail === 'string' ? detail : Array.isArray(detail)
-            ? detail.map(function (item) { return item.msg || '请求参数无效'; }).join('; ') : 'HTTP ' + res.status;
-          var error = new Error(message);
+          var error = new Error(errorMessage(data, res.status));
           error.status = res.status;
+          if (res.status === 401) return confirmSessionGone(error);
           throw error;
         });
-      }
-      return res.json();
+      });
     });
   }
 
@@ -73,5 +132,14 @@
     post: function (path, body) { return request('POST', path, body); },
     put: function (path, body) { return request('PUT', path, body); },
     del: function (path) { return request('DELETE', path); }
+  };
+  window.CP.auth = {
+    ensure: ensureSession,
+    logout: function () {
+      return request('POST', '/api/auth/logout').catch(function () {}).then(function () {
+        sessionPromise = null;
+        window.location.href = 'login.html';
+      });
+    }
   };
 })();

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LLM Rules · inGrid</title>
+    <link rel="icon" type="image/png" href="../img/icon-black.png" media="(prefers-color-scheme: light)">
+    <link rel="icon" type="image/png" href="../img/icon-white.png" media="(prefers-color-scheme: dark)">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist-mono@5/index.css">
+    <link rel="stylesheet" href="../css/app.css">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.1/dist/index.global.js"></script>
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+    <style type="text/tailwindcss">
+  @theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --radius-sm: var(--radius-sm);
+    --radius-md: var(--radius-md);
+    --radius-lg: var(--radius-lg);
+  }
+  @layer base {
+    body { background: var(--background); color: var(--foreground); }
+    td, th { @apply break-words; }
+    th { @apply whitespace-nowrap; }
+  }
+    </style>
+    <style>
+      .rule-conditions { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+      .rule-conditions .badge { font-weight: 500; }
+      .rule-actions { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+      .rule-actions .btn { padding: 0.25rem 0.55rem; font-size: 0.75rem; }
+      .rule-form { display: grid; gap: 0.7rem; grid-template-columns: 1fr; }
+      @media (min-width: 640px) { .rule-form { grid-template-columns: 1fr 1fr; } }
+      .rule-form .span-2 { grid-column: 1 / -1; }
+      .kb-check-list { display: flex; flex-direction: column; gap: 0.35rem; max-height: 10rem; overflow: auto; border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.5); padding: 0.5rem 0.6rem; }
+      .kb-check-list label { display: flex; align-items: center; gap: 0.45rem; font-size: 0.85rem; cursor: pointer; }
+      .test-result { border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.55); padding: 0.7rem 0.8rem; font-size: 0.85rem; }
+      .switch { position: relative; display: inline-block; width: 2.1rem; height: 1.15rem; cursor: pointer; }
+      .switch input { opacity: 0; width: 0; height: 0; }
+      .switch .track { position: absolute; inset: 0; border-radius: 999px; background: color-mix(in srgb, var(--muted) 70%, var(--background)); border: 1px solid var(--color-border); transition: background 0.15s ease; }
+      .switch .track::after { content: ''; position: absolute; top: 0.12rem; left: 0.12rem; width: 0.8rem; height: 0.8rem; border-radius: 999px; background: var(--background); box-shadow: 0 1px 2px rgba(0,0,0,0.2); transition: transform 0.15s ease; }
+      .switch input:checked + .track { background: var(--primary); }
+      .switch input:checked + .track::after { transform: translateX(0.95rem); }
+    </style>
+</head>
+<body class="min-h-screen font-sans antialiased">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img class="brand-logo" src="../img/icon-black.png" alt="inGrid" width="32" height="32">
+        <img class="brand-logo brand-logo-inverse" src="../img/icon-white.png" alt="" aria-hidden="true" width="32" height="32">
+        <span class="brand-copy"><strong>inGrid</strong></span>
+      </div>
+      <nav class="nav">
+        <a class="nav-link" href="dashboard.html" data-nav-key="dashboard"><i class="ic" data-lucide="layout-dashboard"></i> <span data-i18n="Dashboard">Dashboard</span></a>
+        <a class="nav-link" href="search.html" data-nav-key="new"><i class="ic" data-lucide="plus-circle"></i> <span data-i18n="New">New</span></a>
+        <a class="nav-link" href="projects.html" data-nav-key="projects"><i class="ic" data-lucide="activity"></i> <span data-i18n="Projects">Projects</span></a>
+        <a class="nav-link" href="reports.html" data-nav-key="reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <a class="nav-link" href="review.html" data-nav-key="review"><i class="ic" data-lucide="clipboard-check"></i> <span data-i18n="Review Queue">Review Queue</span></a>
+        <div class="nav-sep" aria-hidden="true"></div>
+        <a class="nav-link" href="kb.html" data-nav-key="kb"><i class="ic" data-lucide="book-open"></i> <span data-i18n="KB">KB</span></a>
+        <a class="nav-link" href="rules.html" data-nav-key="rules"><i class="ic" data-lucide="sliders-horizontal"></i> <span data-i18n="LLM Rules">LLM Rules</span></a>
+        <a class="nav-link" href="models.html" data-nav-key="models"><i class="ic" data-lucide="cpu"></i> <span data-i18n="Models">Models</span></a>
+        <a class="nav-link" href="settings.html" data-nav-key="settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
+        <a class="nav-link" href="admin.html" data-nav-key="admin" id="nav-admin" hidden><i class="ic" data-lucide="shield-check"></i> <span data-i18n="Admin">Admin</span></a>
+      </nav>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Collapse sidebar"><i class="ic" data-lucide="panel-left"></i></button>
+          <div class="search-input topbar-search">
+            <span class="lead"><i class="ic" data-lucide="search"></i></span>
+            <input class="input" id="global-search" type="search" autocomplete="off" placeholder="Search review records" data-i18n-ph="Search review records">
+          </div>
+        </div>
+        <div class="topbar-actions"></div>
+      </header>
+      <div class="content">
+        <div class="page-head">
+          <h1 data-i18n="LLM Input Rules">LLM Input Rules</h1>
+          <span data-i18n="Match rules by platform / market / category / language to control knowledge bases and review focus injected into scans">按平台 / 市场 / 品类 / 语言匹配规则，决定扫描时注入的知识库与审查侧重</span>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta" data-i18n="Applied in ascending priority order; tasks snapshot the matched rule version at creation">按优先级从小到大依次生效；任务创建时记录命中的规则版本快照</span>
+              <span class="section-title" data-i18n="Rules">Rules</span>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-create"><i class="ic ic-sm" data-lucide="plus"></i> <span data-i18n="New rule">New rule</span></button>
+          </div>
+          <hr class="hr">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr>
+                <th data-i18n="Enabled">Enabled</th>
+                <th data-i18n="Priority">Priority</th>
+                <th data-i18n="Name">Name</th>
+                <th data-i18n="Conditions">Conditions</th>
+                <th data-i18n="Knowledge bases">Knowledge bases</th>
+                <th data-i18n="Version">Version</th>
+                <th data-i18n="Actions">Actions</th>
+              </tr></thead>
+              <tbody id="rule-body"></tbody>
+            </table>
+          </div>
+          <p class="hint" id="rule-empty" hidden data-i18n="No rules yet. Scans run with the default configuration until a rule matches.">还没有规则。在规则命中前，扫描使用默认配置。</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="../services/db.js"></script>
+  <script src="../js/i18n.js"></script>
+  <script src="../js/common.js"></script>
+  <script src="../js/rules.js"></script>
+  <script>lucide.createIcons();</script>
+</body>
+</html>

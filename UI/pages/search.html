@@ -67,7 +67,13 @@
         <a class="nav-link" href="search.html" data-nav-key="new"><i class="ic" data-lucide="plus-circle"></i> <span data-i18n="New">New</span></a>
         <a class="nav-link" href="projects.html" data-nav-key="projects"><i class="ic" data-lucide="activity"></i> <span data-i18n="Projects">Projects</span></a>
         <a class="nav-link" href="reports.html" data-nav-key="reports"><i class="ic" data-lucide="file-text"></i> <span data-i18n="Reports">Reports</span></a>
+        <a class="nav-link" href="review.html" data-nav-key="review"><i class="ic" data-lucide="clipboard-check"></i> <span data-i18n="Review Queue">Review Queue</span></a>
+        <div class="nav-sep" aria-hidden="true"></div>
+        <a class="nav-link" href="kb.html" data-nav-key="kb"><i class="ic" data-lucide="book-open"></i> <span data-i18n="KB">KB</span></a>
+        <a class="nav-link" href="rules.html" data-nav-key="rules"><i class="ic" data-lucide="sliders-horizontal"></i> <span data-i18n="LLM Rules">LLM Rules</span></a>
+        <a class="nav-link" href="models.html" data-nav-key="models"><i class="ic" data-lucide="cpu"></i> <span data-i18n="Models">Models</span></a>
         <a class="nav-link" href="settings.html" data-nav-key="settings"><i class="ic" data-lucide="settings"></i> <span data-i18n="Settings">Settings</span></a>
+        <a class="nav-link" href="admin.html" data-nav-key="admin" id="nav-admin" hidden><i class="ic" data-lucide="shield-check"></i> <span data-i18n="Admin">Admin</span></a>
       </nav>
     </aside>
     <main class="main">
@@ -153,7 +159,7 @@
               <h2 class="section-title" id="image-review-title" style="margin:0">商品图片审查 · 文字与画面风险</h2>
               <span class="subtitle">同一批图片作为一个商品，提取图片文字并使用独立视觉模型审查画面；未配置或检查失败会明确标记未完整审查。</span>
             </div>
-            <a class="btn btn-sm btn-secondary" href="settings.html#vision-settings">配置视觉模型</a>
+            <a class="btn btn-sm btn-secondary" href="models.html#vision-settings">配置视觉模型</a>
           </div>
           <hr class="hr">
           <form id="form-images" class="stack">
@@ -176,8 +182,6 @@
                 <div class="field full"><label class="label" for="image-description">补充描述（可选）</label><textarea class="textarea" id="image-description" maxlength="10000" placeholder="补充商品用途、材质、目标市场或需要重点关注的内容"></textarea></div>
                 <div class="field"><label class="label" for="image-platform">平台（可选）</label><select class="select" id="image-platform"></select></div>
               </div>
-              <label class="image-consent" for="image-consent"><input type="checkbox" id="image-consent" required><span>我同意将本批图片及商品信息发送到服务器，并将图片发送给设置中独立配置的视觉 API 进行审查，可能产生模型费用。请勿上传个人隐私、机密或无权分享的内容。</span></label>
-              <p class="hint">AI 仅提供风险提示，不是法律鉴定；不进行专利/商标数据库图像比对，不核实授权或认证。</p>
               <div><button type="submit" class="btn btn-primary" id="btn-images" disabled><i class="ic" data-lucide="scan-eye"></i> 开始图片审查</button></div>
             </fieldset>
           </form>

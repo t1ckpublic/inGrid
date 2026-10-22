@@ -37,15 +37,15 @@
     ':host { all: initial; }' +
     '.wrap { position: fixed; left: 0; top: 50%; transform: translateY(-50%); z-index: 2147483646;' +
     '  font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }' +
-    '.btn { display: flex; align-items: center; gap: 8px; padding: 10px 14px 10px 10px;' +
+    '.btn { display: grid; place-items: center; width: 40px; height: 40px; padding: 0;' +
     '  border: none; border-radius: 0 12px 12px 0; cursor: pointer;' +
-    '  background: #141416; color: #e7e9ee; box-shadow: 2px 4px 16px rgba(0,0,0,.35);' +
-    '  font-size: 13px; line-height: 1; transition: background .18s ease, padding .18s ease; }' +
-    '.btn:hover { background: #665efd; color: #fff; padding-right: 18px; }' +
+    '  background: #141416; box-shadow: 2px 4px 16px rgba(0,0,0,.35);' +
+    '  transition: background .18s ease, width .18s ease; }' +
+    '.btn:hover { background: #665efd; width: 46px; }' +
     '.btn:disabled { cursor: default; opacity: .8; }' +
-    '.dot { width: 22px; height: 22px; border-radius: 7px; flex: none; display: grid; place-items: center;' +
-    '  background: #665efd; color: #fff; font-size: 13px; font-weight: 700; }' +
-    '.btn:hover .dot { background: rgba(255,255,255,.18); }' +
+    '.logo { width: 22px; height: 22px; display: block;' +
+    '  filter: brightness(0) invert(1); }' +  /* 品牌黑标反白，深色按钮底上可见 */
+    '.btn:hover .logo { filter: brightness(0) invert(1); }' +
     '.spin { width: 12px; height: 12px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;' +
     '  border-radius: 50%; animation: cpspin .7s linear infinite; }' +
     '@keyframes cpspin { to { transform: rotate(360deg); } }' +
@@ -59,14 +59,15 @@
     '.toast.err { background: #3a1520; color: #ffb3c0; }' +
     '</style>' +
     '<div class="wrap">' +
-    '  <button class="btn" type="button" title="把当前页面送回 inGrid 审查">' +
-    '    <span class="dot">检</span><span class="label">合规审查</span>' +
+    '  <button class="btn" type="button" title="把当前页面送回 inGrid 审查" aria-label="合规审查">' +
+    '    <img class="logo" alt="">' +
     '  </button>' +
     '</div>' +
     '<div class="toast" role="status"></div>';
 
   var btn = shadow.querySelector('.btn');
-  var label = shadow.querySelector('.label');
+  var logo = shadow.querySelector('.logo');
+  logo.src = chrome.runtime.getURL('icons/icon48.png');
   var toast = shadow.querySelector('.toast');
   var busy = false;
   var toastTimer = null;
@@ -81,7 +82,13 @@
   function setBusy(on) {
     busy = on;
     btn.disabled = on;
-    label.innerHTML = on ? '<span class="spin"></span>' : '合规审查';
+    if (on) {
+      btn.innerHTML = '<span class="spin"></span>';
+    } else {
+      btn.innerHTML = '<img class="logo" alt="">';
+      logo = btn.querySelector('.logo');
+      logo.src = chrome.runtime.getURL('icons/icon48.png');
+    }
   }
 
   /* 抓取前先自动滚动整页：淘宝/天猫/京东的图文详情、Shopee 画廊多图等是懒渲染的，

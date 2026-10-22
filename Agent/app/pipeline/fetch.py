@@ -835,7 +835,11 @@ def _filter_chrome(text: str) -> str:
 
 
 def validate_url(url: str) -> str:
-    """校验并规范化 URL；不合法抛 FetchError。允许无点主机名（localhost / Docker 服务名）。"""
+    """校验并规范化 URL；不合法抛 FetchError。允许无点主机名（localhost / Docker 服务名）。
+
+    注意：这里只做输入规范化；真正的出站安全校验（SSRF）在 fetch_page /
+    download_image 中由 ssrf 模块执行，私网/回环地址默认会被拦截。
+    """
     url = (url or "").strip()
     if not url:
         raise FetchError("Empty URL")
@@ -849,31 +853,26 @@ def validate_url(url: str) -> str:
 
 
 def fetch_page(url: str, timeout: float = HTTP_TIMEOUT) -> str:
-    """抓取页面 HTML。"""
+    """抓取页面 HTML（经 SSRF 校验：协议白名单 + DNS/IP 检查 + 逐跳重定向校验）。"""
+    from . import ssrf
+
     try:
-        with httpx.Client(
-            timeout=timeout,
-            follow_redirects=True,
-            headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9,zh-CN;q=0.8"},
-        ) as client:
-            resp = client.get(url)
-    except httpx.HTTPError as exc:
-        raise FetchError(f"{type(exc).__name__}: {exc}") from exc
-    if resp.status_code >= 400:
-        raise FetchError(f"HTTP {resp.status_code}")
-    return resp.text
+        return ssrf.fetch_text_checked(url, timeout=timeout)
+    except ssrf.SSRFError as exc:
+        raise FetchError(f"Blocked: {exc}") from exc
 
 
 def download_image(url: str, timeout: float = HTTP_TIMEOUT) -> bytes | None:
-    """下载图片字节；失败返回 None（单图失败不中断流水线）。"""
+    """下载图片字节（经 SSRF 校验）；失败返回 None（单图失败不中断流水线）。"""
+    from . import ssrf
+
     if _IMAGE_DENY.search(url):
         return None
     try:
-        with httpx.Client(timeout=timeout, follow_redirects=True, headers={"User-Agent": USER_AGENT}) as client:
-            resp = client.get(url)
-        if resp.status_code < 400 and len(resp.content) > 2048:  # 小于 2KB 多为图标/占位图
-            return resp.content
-    except httpx.HTTPError:
+        content = ssrf.fetch_bytes_checked(url, timeout=timeout)
+        if len(content) > 2048:  # 小于 2KB 多为图标/占位图
+            return content
+    except (httpx.HTTPError, ssrf.SSRFError):
         return None
     return None
 
