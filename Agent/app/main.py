@@ -9,6 +9,8 @@ OCR（RapidOCR）+ LLM/RAG（references 法规知识库）跨境电商多语种�
 """
 from __future__ import annotations
 
+import base64
+import io
 import os
 import time
 from typing import Any
@@ -81,6 +83,12 @@ class TestIn(BaseModel):
     endpoint: str | None = None
     apiKey: str | None = None
     model: str | None = None
+    profileId: str | None = None
+
+
+class PoolResetIn(BaseModel):
+    section: str | None = None
+    profileId: str | None = None
 
 
 class LoginIn(BaseModel):
@@ -192,6 +200,14 @@ def _masked_settings(settings: dict) -> dict:
         cfg = out.get(section)
         if isinstance(cfg, dict) and cfg.get("apiKey"):
             cfg["apiKey"] = _mask_secret(str(cfg["apiKey"]))
+    # 多配置：每条 profile 的密钥同样脱敏（前端据此判断"已保存，留空不修改"）
+    profiles = out.get("llmProfiles")
+    if isinstance(profiles, dict):
+        for entries in profiles.values():
+            if isinstance(entries, list):
+                for profile in entries:
+                    if isinstance(profile, dict) and profile.get("apiKey"):
+                        profile["apiKey"] = _mask_secret(str(profile["apiKey"]))
     return out
 
 
@@ -204,7 +220,43 @@ def _unmerge_secrets(incoming: dict, stored: dict) -> dict:
             key = inc.get("apiKey")
             if isinstance(key, str) and key.startswith("****"):
                 inc["apiKey"] = old.get("apiKey", "")
+    # 多配置：按 profile id 逐条回填被脱敏的密钥
+    inc_profiles = incoming.get("llmProfiles")
+    old_profiles = stored.get("llmProfiles") or {}
+    if isinstance(inc_profiles, dict):
+        for section, entries in inc_profiles.items():
+            if not isinstance(entries, list):
+                continue
+            stored_by_id = {p["id"]: p for p in (old_profiles.get(section) or [])
+                            if isinstance(p, dict) and p.get("id")}
+            for profile in entries:
+                if not isinstance(profile, dict):
+                    continue
+                key = profile.get("apiKey")
+                if isinstance(key, str) and key.startswith("****"):
+                    profile["apiKey"] = (stored_by_id.get(profile.get("id")) or {}).get("apiKey", "")
     return incoming
+
+
+def _stored_profile(stored: dict, kind: str, profile_id: str | None) -> dict:
+    """按 profileId 定位已存配置；找不到时回退到该段落的当前激活配置。"""
+    entries = (stored.get("llmProfiles") or {}).get(kind) or []
+    if profile_id:
+        hit = next((p for p in entries if isinstance(p, dict) and p.get("id") == profile_id), None)
+        if hit:
+            return hit
+    return stored.get(kind) or {}
+
+
+def _secret_or_stored(value: str | None, stored_section: dict) -> str:
+    """测试连接时解析密钥：脱敏占位符（**** 开头）或空值一律回退到已存密钥。
+
+    与 _unmerge_secrets 同一约定。GET /api/settings 只返回脱敏串，前端拿到的
+    apiKey 从来不是明文；若把它当真实密钥去探测，重进页面后必然连不上。
+    """
+    if isinstance(value, str) and value and not value.startswith("****"):
+        return value
+    return str(stored_section.get("apiKey") or "")
 
 
 # ---------------- 健康 ----------------
@@ -213,7 +265,7 @@ def _unmerge_secrets(incoming: dict, stored: dict) -> dict:
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "ocr": ocr.ocr_status(),
+        "ocr": ocr.ocr_status(db.get_settings()),
         "llm": {"configured": llm.llm_configured(db.get_settings())},
         "knowledgeBase": rag.knowledge_stats(),
         "time": int(time.time()),
@@ -1661,33 +1713,107 @@ def put_settings(settings: dict, request: Request, user: dict = UserDep,
 @app.post("/api/settings/test")
 def test_connection(body: TestIn, user: dict = UserDep, _csrf: None = Depends(auth.require_csrf)) -> dict:
     stored = db.get_settings(user["id"])
+    base = _stored_profile(stored, body.kind, body.profileId) if body.kind in ("llm", "vision", "ocr") else {}
     if body.kind == "ocr":
-        started = time.monotonic()
-        status = ocr.ocr_status()
-        return {
-            "ok": status["ok"],
-            "latencyMs": int((time.monotonic() - started) * 1000),
-            "message": status["message"],
-        }
+        provider = body.provider or base.get("provider") or "Built-in RapidOCR"
+        base_url = body.baseUrl or base.get("baseUrl", "")
+        model = body.model or base.get("model", "")
+        # 未配置远程端点 → 内置引擎自检（不发网络请求）
+        if not (base_url and model) or "rapidocr" in provider.lower() or "built-in" in provider.lower():
+            started = time.monotonic()
+            status = ocr.ocr_status({"ocr": {"provider": provider, "baseUrl": base_url, "model": model}})
+            return {
+                "ok": status["ok"],
+                "latencyMs": int((time.monotonic() - started) * 1000),
+                "message": status["message"],
+            }
+        # 远程 OCR：发一张含已知文字的测试图，核对模型能否逐字读回
+        cfg = {"profileId": body.profileId, "provider": provider, "baseUrl": base_url,
+               "apiKey": _secret_or_stored(body.apiKey, base), "model": model}
+        return _test_ocr_remote(cfg)
     if body.kind == "agent":
         return {"ok": True, "latencyMs": 0, "message": "Agent service online (self-check)"}
     if body.kind == "vision":
         return image_review.test_connection({"vision": {
             "provider": body.provider or "OpenAI-compatible",
-            # 未显式给 key 时用当前用户已存的 key 测试，避免前端持有明文
-            "apiKey": body.apiKey or stored.get("vision", {}).get("apiKey", ""),
-            "baseUrl": body.baseUrl or stored.get("vision", {}).get("baseUrl", ""),
-            "model": body.model or stored.get("vision", {}).get("model", ""),
+            # 未显式给明文 key（留空或脱敏串）时用已存的 key 测试，避免前端持有明文
+            "apiKey": _secret_or_stored(body.apiKey, base),
+            "baseUrl": body.baseUrl or base.get("baseUrl", ""),
+            "model": body.model or base.get("model", ""),
         }})
     settings = {
         "llm": {
             "provider": body.provider or "OpenAI",
-            "apiKey": body.apiKey or stored.get("llm", {}).get("apiKey", ""),
-            "baseUrl": body.baseUrl or stored.get("llm", {}).get("baseUrl", ""),
-            "model": body.model or stored.get("llm", {}).get("model") or "gpt-4o-mini",
+            "apiKey": _secret_or_stored(body.apiKey, base),
+            "baseUrl": body.baseUrl or base.get("baseUrl", ""),
+            "model": body.model or base.get("model") or "gpt-4o-mini",
         }
     }
     return llm.test_connection(settings)
+
+
+def _test_ocr_remote(cfg: dict) -> dict:
+    """远程 OCR 连通性测试：发一张写有固定文字的图，核对模型是否读回该文字。"""
+    from PIL import Image, ImageDraw
+
+    expected = "INVOICE 2026"
+    image = Image.new("RGB", (480, 160), "white")
+    ImageDraw.Draw(image).text((24, 60), expected, fill="black")
+    out = io.BytesIO()
+    image.save(out, format="PNG")
+    data_url = "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+    started = time.monotonic()
+    try:
+        raw = llm.chat_once(cfg, [
+            {"role": "system", "content": "You are an OCR engine. Return only the exact text you see."},
+            {"role": "user", "content": [{"type": "text", "text": "Extract all text."},
+                                         {"type": "image_url", "image_url": {"url": data_url}}]},
+        ], timeout=float(cfg.get("timeout") or 45.0), max_tokens=256, retries=0, kind="ocr", source="ocr-test")
+        ok = expected.lower() in (raw or "").lower()
+        message = ("Remote OCR verified; text read back" if ok
+                   else "Request succeeded but the text was not read back; model may not support images")
+    except Exception as exc:  # noqa: BLE001
+        ok, message = False, image_review.test_error_message(exc)
+    return {"ok": ok, "latencyMs": int((time.monotonic() - started) * 1000), "message": message}
+
+
+@app.post("/api/settings/models")
+def list_models(body: TestIn, user: dict = UserDep, _csrf: None = Depends(auth.require_csrf)) -> dict:
+    """拉取服务商的模型列表（GET /models），供配置页选择模型 ID。"""
+    stored = db.get_settings(user["id"])
+    base = _stored_profile(stored, body.kind or "llm", body.profileId)
+    cfg = {
+        "provider": body.provider or base.get("provider", ""),
+        "baseUrl": body.baseUrl or base.get("baseUrl", ""),
+        "apiKey": _secret_or_stored(body.apiKey, base),
+        "model": body.model or base.get("model", ""),
+    }
+    return llm.list_models(cfg)
+
+
+@app.get("/api/settings/pool")
+def pool_status(user: dict = UserDep) -> dict:
+    """模型池运行时状态：每条配置的熔断/冷却/失败计数。"""
+    from .pipeline import model_pool
+
+    return model_pool.status(db.get_settings(user["id"]))
+
+
+@app.post("/api/settings/pool/reset")
+def pool_reset(body: PoolResetIn, user: dict = UserDep,
+               _csrf: None = Depends(auth.require_csrf)) -> dict:
+    """手动恢复：清空某条配置或整个段落的熔断/冷却状态。"""
+    from .pipeline import model_pool
+
+    if body.profileId:
+        model_pool.reset([body.profileId])
+    elif body.section in ("llm", "vision", "ocr"):
+        stored = db.get_settings(user["id"])
+        ids = [p["id"] for p in ((stored.get("llmProfiles") or {}).get(body.section) or []) if isinstance(p, dict)]
+        model_pool.reset(ids)
+    else:
+        model_pool.reset()
+    return model_pool.status(db.get_settings(user["id"]))
 
 
 # ---------------- 文本直审 ----------------

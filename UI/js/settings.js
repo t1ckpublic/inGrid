@@ -52,10 +52,13 @@
   function collect() {
     var base = cached || {};
     return {
-      /* 模型段落在 models.html 维护，这里原样带回 */
+      /* 模型段落在 models.html 维护，这里原样带回（含同类型多配置与模型池开关） */
       llm: base.llm || {},
       vision: base.vision || {},
       ocr: base.ocr || {},
+      llmProfiles: base.llmProfiles || { llm: [], vision: [], ocr: [] },
+      activeProfile: base.activeProfile || { llm: '', vision: '', ocr: '' },
+      modelPool: base.modelPool || { enabled: false },
       agent: { endpoint: val('agent-endpoint'), apiKey: val('agent-key'), status: 'unknown' },
       scanner: {
         timeout: parseInt(val('scanner-timeout'), 10) || 30000,
@@ -93,13 +96,15 @@
     saveTimer = setTimeout(function () { persist(true); }, 700);
   }
 
-  /* 离开页面兜底保存（keepalive 保证请求发出） */
+  /* 离开页面兜底保存（keepalive 保证请求发出；带 CSRF 头，否则被 403 拒绝） */
   function persistOnLeave() {
     if (!ready) return;
+    var session = window.CP.session;
+    if (!session || !session.csrf) return;
     try {
       fetch('/api/settings', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf },
         body: JSON.stringify(collect()),
         keepalive: true
       });

@@ -28,7 +28,11 @@ function element() {
       }
     },
     addEventListener(name, handler) { this.events[name] = handler; },
-    querySelectorAll() { return []; }
+    querySelectorAll() { return []; },
+    /* 弹窗用：按选择器惰性生成子元素，测试可 mask.querySelector('#pf-name') */
+    querySelector(sel) { this._q = this._q || {}; return this._q[sel] || (this._q[sel] = element()); },
+    appendChild(node) { this.children = this.children || []; this.children.push(node); node.parentNode = this; return node; },
+    remove() {}
   };
 }
 
@@ -47,13 +51,16 @@ function harness() {
     sevBadge: (s) => '[' + s + ']', setActiveNav() {}, refreshIcons() {}, toast() {},
     fmtTime: () => '-', fmtDuration: () => '-'
   };
+  const created = [];
   const document = {
     readyState: 'complete',
     documentElement: { getAttribute: () => null },
+    body: element(),
+    createElement: (tag) => { const el = element(); el.tag = tag; created.push(el); return el; },
     querySelector: () => get('content'), querySelectorAll: () => []
   };
   const window = {
-    CP: { ui, store: { PLATFORMS: ['Amazon'] } },
+    CP: { ui, store: { PLATFORMS: ['Amazon'], uid: (p) => p + '-TEST' } },
     location: { search: '?id=T1' },
     addEventListener(name, handler) { windowEvents[name] = handler; },
     scrollTo() {}, confirm: () => true
@@ -63,7 +70,7 @@ function harness() {
     setInterval: () => 1, clearInterval() {}, setTimeout: () => 2, clearTimeout() {},
     fetch() { throw new Error('Unexpected network request'); }
   });
-  return { get, window, context, windowEvents };
+  return { get, window, context, windowEvents, doc: { created } };
 }
 
 function runController(h, name) {
@@ -141,8 +148,8 @@ async function main() {
 
   await test('DOM contracts and upload card below Quick Review', () => {
     const required = {
-      'pages/search.html': ['form-review', 'form-images', 'image-dropzone', 'image-files', 'image-previews', 'image-consent', 'btn-images', 'image-result'],
-      'pages/models.html': ['vision-settings', 'vision-provider', 'vision-key', 'vision-base', 'vision-model', 'test-vision', 'vision-test-result'],
+      'pages/search.html': ['form-review', 'form-images', 'image-dropzone', 'image-files', 'image-previews', 'btn-images', 'image-result'],
+      'pages/models.html': ['llm-profiles', 'vision-profiles', 'ocr-profiles', 'pool-enabled', 'pool-state', 'pool-refresh', 'models-note'],
       'pages/projects.html': ['f-type', 'table'], 'pages/reports.html': ['f-type', 'table'],
       'pages/report-detail.html': ['report-view', 'product-view']
     };
@@ -203,14 +210,14 @@ async function main() {
     assert(!html.includes('PASS'));
   });
 
-  await test('preview, consent and removal revoke object URLs', async () => {
+  await test('preview enables submit and removal revokes object URLs', async () => {
     const h = uploadHarness(); await h.select([jpeg()]);
     assert(h.get('image-previews').innerHTML.includes('IMG-1'));
-    assert(h.get('btn-images').disabled);
-    h.get('image-consent').checked = true; h.get('image-consent').events.change();
+    // 有图即可提交（按钮由图片数量驱动）
     assert(!h.get('btn-images').disabled);
     h.get('image-previews').events.click({ target: { closest: () => ({ getAttribute: () => '0' }) } });
     assert(h.revoked.includes('blob:a.jpg'));
+    // 移除后无图，按钮重新禁用
     assert(h.get('btn-images').disabled);
   });
 
@@ -245,7 +252,6 @@ async function main() {
 
   await test('duplicate submit lock, status report link and success URL cleanup', async () => {
     const h = uploadHarness(); await h.select([jpeg()]);
-    h.get('image-consent').checked = true; h.get('image-consent').events.change();
     h.get('form-images').events.submit({ preventDefault() {} });
     h.get('form-images').events.submit({ preventDefault() {} });
     await flush();
@@ -261,26 +267,63 @@ async function main() {
     assert(h.revoked.includes('blob:a.jpg'));
   });
 
-  await test('vision settings load/save independently and test kind vision', async () => {
-    const h = harness(); let saved; const tests = [];
+  await test('model profiles: card list, add via dialog, activate, pool toggle and test', async () => {
+    const h = harness(); const saves = []; const tests = [];
+    const profile = { id: 'P1', name: 'Primary', provider: 'OpenAI', apiKey: '****cret', baseUrl: 'u1', model: 'm1', timeout: 120, retries: 2, priority: 0, enabled: true };
     h.window.CP.settingsService = {
-      PROVIDERS: { llm: ['Text'], vision: ['OpenAI-compatible', 'Custom'], ocr: ['Built-in'] },
+      PROVIDERS: { llm: ['OpenAI', 'Custom'], vision: ['OpenAI-compatible', 'Custom'], ocr: ['Built-in RapidOCR', 'OpenAI-compatible'] },
       getSettings: async () => ({
-        llm: { provider: 'Text', apiKey: 'text-secret', baseUrl: 'text-url', model: 'text-model' },
-        vision: { provider: 'Custom', apiKey: 'vision-secret', baseUrl: 'vision-url', model: 'vision-model' },
-        ocr: { provider: 'Built-in' }, agent: {}, scanner: {}
+        llm: { profileId: 'P1', provider: 'OpenAI', apiKey: '****cret', baseUrl: 'u1', model: 'm1' },
+        vision: { provider: 'OpenAI-compatible', apiKey: '', baseUrl: '', model: '' },
+        ocr: { provider: 'Built-in RapidOCR', apiKey: '', baseUrl: '', model: 'ch_PP-OCRv4' },
+        llmProfiles: { llm: [Object.assign({}, profile)], vision: [], ocr: [] },
+        activeProfile: { llm: 'P1', vision: '', ocr: '' },
+        modelPool: { enabled: false }, agent: {}, scanner: {}
       }),
-      saveSettings: async (settings) => { saved = settings; },
+      saveSettings: async (settings) => { saves.push(settings); return settings; },
+      poolStatus: async () => ({ enabled: false, llm: [], vision: [], ocr: [] }),
+      poolReset: async () => ({ ok: true }),
+      listModels: async () => ({ ok: true, models: ['m1', 'm2'] }),
       testConnection: async (kind, config) => { tests.push([kind, config]); return { ok: true, message: 'image understood', latencyMs: 5 }; }
     };
     runController(h, 'models'); await flush();
-    assert.equal(h.get('vision-key').value, 'vision-secret');
-    h.get('vision-model').value = 'other-vision'; h.get('save').events.click(); await flush();
-    assert.equal(saved.vision.model, 'other-vision'); assert.equal(saved.llm.model, 'text-model');
-    h.window.confirm = () => false; h.get('test-vision').events.click(); await flush(); assert.equal(tests.length, 0);
-    h.window.confirm = () => true; h.get('test-vision').events.click(); await flush();
-    assert.equal(tests[0][0], 'vision'); assert.equal(tests[0][1].apiKey, 'vision-secret');
-    assert(h.get('vision-test-result').textContent.includes('成功'));
+    assert(h.get('llm-profiles').innerHTML.includes('Primary'));
+    assert(h.get('llm-profiles').innerHTML.includes('Active'));
+
+    // 添加配置：委托点击 [data-add] → 弹窗 → 保存
+    h.get('content').events.click({ target: { closest: (sel) => (sel === '[data-add]' ? { getAttribute: () => 'llm' } : null) } });
+    const mask = h.doc.created[h.doc.created.length - 1];
+    mask.querySelector('#pf-name').value = 'Backup';
+    mask.querySelector('#pf-model').value = 'm2';
+    mask.querySelector('#pf-base').value = 'u2';
+    mask.querySelector('#pf-key').value = 'sk-new';
+    mask.querySelector('#pf-save').events.click();
+    await flush();
+    let saved = saves[saves.length - 1];
+    assert.equal(saved.llmProfiles.llm.length, 2);
+    assert.equal(saved.llmProfiles.llm[1].model, 'm2');
+    assert.equal(saved.llmProfiles.llm[1].apiKey, 'sk-new');
+    // 未修改的配置回传脱敏串，服务端据此保留原密钥
+    assert.equal(saved.llmProfiles.llm[0].apiKey, '****cret');
+    assert.equal(saved.activeProfile.llm, 'P1');
+
+    // 设为激活
+    h.get('content').events.click({ target: { closest: (sel) => (sel === '.profile-card' ? { getAttribute: () => 'llm' } : (sel === '[data-activate]' ? { getAttribute: () => 'PRF-TEST' } : null)) } });
+    await flush();
+    assert.equal(saves[saves.length - 1].activeProfile.llm, 'PRF-TEST');
+
+    // 模型池开关
+    h.get('pool-enabled').checked = true;
+    h.get('content').events.change({ target: { id: 'pool-enabled', checked: true, closest: () => null } });
+    await flush();
+    assert.equal(saves[saves.length - 1].modelPool.enabled, true);
+
+    // 从卡片测试连接：带上 profileId，密钥保持脱敏串由后端回退
+    h.get('content').events.click({ target: { closest: (sel) => (sel === '.profile-card' ? { getAttribute: () => 'llm' } : (sel === '[data-test]' ? { getAttribute: () => 'P1' } : null)) } });
+    await flush();
+    assert.equal(tests[0][0], 'llm');
+    assert.equal(tests[0][1].profileId, 'P1');
+    assert.equal(tests[0][1].apiKey, '****cret');
   });
 
   await test('old settings without vision load with independent blank defaults', async () => {

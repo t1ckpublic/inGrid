@@ -122,10 +122,11 @@ def configured(settings: dict, section: str = "vision") -> bool:
 
 
 def _model_chat(messages: list[dict], settings: dict, section: str) -> str:
-    # 只复用 HTTP 传输层；视觉审查绝不回退到文本模型
+    # 只复用 HTTP 传输层；视觉审查绝不回退到文本模型。
+    # 传入完整 settings + section，让模型池按该段落做多配置故障转移。
     kind = "vision" if section == "vision" else "text"
-    return llm.chat(messages, {"llm": dict(settings[section])}, timeout=MODEL_TIMEOUT, max_tokens=4096,
-                    retries=0, kind=kind, source="image-review")
+    return llm.chat(messages, settings, timeout=MODEL_TIMEOUT, max_tokens=4096,
+                    retries=0, kind=kind, source="image-review", section=section)
 
 
 def safe_error(exc: Exception) -> str:
@@ -137,6 +138,28 @@ def safe_error(exc: Exception) -> str:
     if isinstance(exc, InvalidModelOutput):
         return "Invalid model JSON or evidence; review incomplete"
     return "Model review unavailable; review incomplete"
+
+
+def test_error_message(exc: Exception) -> str:
+    """测试连接专用的失败说明：把常见状态码翻译成可操作的排查方向。
+
+    只用于用户主动触发的连通性测试，不用于正式审查，因此可以给出比 safe_error
+    更具体的提示；仍然不包含服务商响应体、URL 与密钥。
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        if code == 404:
+            return ("HTTP 404: 接口路径或模型 ID 不正确。Base URL 填到 /v1 即可"
+                    "（也可直接贴完整地址 .../v1/chat/completions，两种都支持）；"
+                    "模型 ID 需与模型广场完全一致")
+        if code in (401, 403):
+            return f"HTTP {code}: API Key 无效、已过期，或无权访问该模型"
+        if code == 429:
+            return "HTTP 429: 触发限流，请稍后重试或提升额度"
+        if code == 400:
+            return "HTTP 400: 请求参数或模型 ID 不正确；请核对模型 ID 与模型广场是否一致"
+        return f"Provider returned HTTP {code}"
+    return safe_error(exc)
 
 
 def _string(value: Any, maximum: int, required: bool = True) -> str:
@@ -256,10 +279,10 @@ def model_review(blob: bytes | None, image_id: str | None, product: dict, text: 
         return [], state
 
 
-def run_ocr(blob: bytes, image_id: str) -> dict:
+def run_ocr(blob: bytes, image_id: str, settings: dict | None = None) -> dict:
     """空文本的成功与不可用/非法的 OCR 分开保留，不混为一种结果。"""
     try:
-        result = ocr.ocr_image(blob, image_id)
+        result = ocr.ocr_image(blob, image_id, settings)
         if not isinstance(result, dict) or result.get("imageId") != image_id:
             raise ValueError("OCR unavailable")
         text = result.get("text")
@@ -356,5 +379,5 @@ def test_connection(settings: dict) -> dict:
         ok = isinstance(obj, dict) and set(obj) == {"color", "count"} and obj["color"] == color and type(obj["count"]) is int and obj["count"] == count
         message = "Generated image facts verified; vision capability available" if ok else "Image facts were not verified; model may not support images"
     except Exception as exc:
-        ok, message = False, safe_error(exc)
+        ok, message = False, test_error_message(exc)
     return {"ok": ok, "latencyMs": int((time.monotonic() - started) * 1000), "message": message}

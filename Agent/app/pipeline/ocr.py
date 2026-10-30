@@ -1,15 +1,26 @@
-"""OCR 模块：RapidOCR（PP-OCRv4，中英文）识别商品图/单据文字。
+"""OCR 模块：内置 RapidOCR（PP-OCRv4，中英文）+ 可选的 OpenAI 兼容远程视觉 OCR。
 
-引擎懒加载；依赖不可用时优雅降级（OCR 阶段产出空结果并在覆盖声明中注明），
-保证整条扫描流水线不中断。
+- 内置引擎懒加载；依赖不可用时优雅降级（OCR 阶段产出空结果并在覆盖声明中注明），
+  保证整条扫描流水线不中断。
+- 远程 OCR 走 OpenAI 兼容 chat-completions 的图片输入，把整图交给模型让其逐字输出文字。
+- 两种引擎都参与模型池轮询：同类型配置多条时可故障转移（见 pipeline/model_pool.py）。
 """
 from __future__ import annotations
 
+import base64
 import io
+import logging
 import threading
 from typing import Any
 
 from PIL import Image
+
+from . import model_pool
+
+log = logging.getLogger("ocr")
+
+# 这些 provider 一律使用进程内本地引擎，忽略 baseUrl（避免把本地配置误当远程接口调用）
+_LOCAL_PROVIDERS = ("built-in rapidocr", "rapidocr")
 
 _engine = None
 _engine_error: str | None = None
@@ -38,11 +49,28 @@ def ocr_available() -> bool:
     return _get_engine() is not None
 
 
-def ocr_status() -> dict[str, Any]:
+def ocr_status(settings: dict | None = None) -> dict[str, Any]:
+    """当前激活 OCR 配置的可用性；远程引擎不在此处发网络请求（由测试连接探测）。"""
+    cfg = _active_ocr_cfg(settings)
+    if _is_remote(cfg):
+        return {"ok": True, "engine": f"Remote OCR ({cfg.get('model')})",
+                "message": "Remote OCR configured; use Test Connection to verify"}
     engine = _get_engine()
     if engine is not None:
         return {"ok": True, "engine": "RapidOCR (PP-OCRv4, zh+en)", "message": "OCR engine ready"}
     return {"ok": False, "engine": None, "message": _engine_error or "OCR engine unavailable"}
+
+
+def _active_ocr_cfg(settings: dict | None) -> dict:
+    return (settings or {}).get("ocr") or {}
+
+
+def _is_remote(cfg: dict) -> bool:
+    """仅当 provider 非本地引擎且填了 baseUrl + model 时才走远程接口。"""
+    provider = str(cfg.get("provider") or "").strip().lower()
+    if provider in _LOCAL_PROVIDERS:
+        return False
+    return bool(str(cfg.get("baseUrl") or "").strip() and str(cfg.get("model") or "").strip())
 
 
 def _detect_language(text: str) -> str:
@@ -60,16 +88,45 @@ def _detect_language(text: str) -> str:
     return "en"
 
 
-def ocr_image(image_bytes: bytes, image_id: str) -> dict[str, Any] | None:
-    """识别单张图片，返回 UI 需要的 OCR 结构；失败返回 None。"""
+_REMOTE_SYSTEM = (
+    "You are an OCR engine. Extract every visible text from the image verbatim, preserving line "
+    "breaks and the original language. Do not translate, summarize, explain or add commentary. "
+    "Return only the extracted text; return an empty string if the image has no text."
+)
+
+
+def _remote_ocr(cfg: dict, blob: bytes, image_id: str) -> dict[str, Any]:
+    """OpenAI 兼容远程 OCR：把整图交给视觉模型逐字输出文字。"""
+    from . import llm
+
+    with Image.open(io.BytesIO(blob)) as image:
+        width, height = image.size
+    data_url = "data:image/png;base64," + base64.b64encode(blob).decode("ascii")
+    messages = [
+        {"role": "system", "content": _REMOTE_SYSTEM},
+        {"role": "user", "content": [
+            {"type": "text", "text": "Extract all visible text from this image."},
+            {"type": "image_url", "image_url": {"url": data_url}},
+        ]},
+    ]
+    text = llm.chat_once(cfg, messages, timeout=float(cfg.get("timeout") or 60.0), max_tokens=4096,
+                         retries=int(cfg.get("retries") or 0), kind="ocr", source="ocr",
+                         owner_id=None).strip()
+    regions = [{"text": text, "bbox": {"x": 0, "y": 0, "w": width, "h": height}, "confidence": 0.9}] if text else []
+    return {
+        "imageId": image_id,
+        "text": text,
+        "language": _detect_language(text),
+        "confidence": 0.9 if text else 0.0,
+        "regions": regions,
+    }
+
+
+def _local_ocr(blob: bytes, image_id: str) -> dict[str, Any] | None:
     engine = _get_engine()
     if engine is None:
-        return None
-    try:
-        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-    except Exception:  # noqa: BLE001 — 非图片内容
-        return None
-
+        raise RuntimeError(_engine_error or "OCR engine unavailable")
+    img = Image.open(io.BytesIO(blob)).convert("RGB")
     result, _ = engine(_to_array(img))
     if not result:
         return {
@@ -105,6 +162,38 @@ def ocr_image(image_bytes: bytes, image_id: str) -> dict[str, Any] | None:
         "confidence": round(sum(scores) / len(scores), 3) if scores else 0.0,
         "regions": regions,
     }
+
+
+def ocr_image(image_bytes: bytes, image_id: str, settings: dict | None = None) -> dict[str, Any] | None:
+    """识别单张图片，返回 UI 需要的 OCR 结构；内容非法（非图片）返回 None。
+
+    多配置：按模型池顺序依次尝试本地/远程引擎，全部失败才返回 None。
+    """
+    if not image_bytes:
+        return None
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as probe:
+            probe.verify()
+    except Exception:  # noqa: BLE001 — 非图片内容
+        return None
+
+    candidates = model_pool.candidates(settings or {}, "ocr") or [{}]
+    last_error: Exception | None = None
+    for index, cfg in enumerate(candidates):
+        try:
+            result = _remote_ocr(cfg, image_bytes, image_id) if _is_remote(cfg) else _local_ocr(image_bytes, image_id)
+        except Exception as exc:  # noqa: BLE001 — 单条配置失败即切换下一条
+            last_error = exc
+            model_pool.report_failure(cfg.get("profileId"), f"{type(exc).__name__}")
+            if index < len(candidates) - 1:
+                log.warning("model pool [ocr]: profile %s failed (%s), trying next",
+                            cfg.get("profileId"), type(exc).__name__)
+                continue
+            break
+        model_pool.report_success(cfg.get("profileId"))
+        return result
+    log.warning("OCR unavailable: %s", last_error)
+    return None
 
 
 def _to_array(img: Image.Image):

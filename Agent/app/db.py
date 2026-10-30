@@ -518,7 +518,109 @@ DEFAULT_SETTINGS = {
     "ocr": {"provider": "Built-in RapidOCR", "apiKey": "", "baseUrl": "", "model": "ch_PP-OCRv4"},
     "agent": {"endpoint": "http://agent:8000", "apiKey": "", "status": "unknown"},
     "scanner": {"timeout": 30000, "retryCount": 3, "concurrentTasks": 4, "requestDelay": 500},
+    # 多配置模型池：同一类型可保存多条配置，由优先级轮询并支持故障转移（见 pipeline/model_pool.py）
+    "modelPool": {"enabled": False},
 }
+
+# 支持多配置的模型段落。llm/vision/ocr 三个扁平字段保留为"当前激活配置"的展开视图，
+# 消费方（llm.chat / image_review / review）的调用签名因此完全不变。
+PROFILE_SECTIONS = ("llm", "vision", "ocr")
+
+# 各段落的运行参数默认值（timeout 秒 / retries 次）
+PROFILE_DEFAULTS = {
+    "llm": {"timeout": 120, "retries": 2},
+    "vision": {"timeout": 45, "retries": 0},
+    "ocr": {"timeout": 60, "retries": 1},
+}
+
+
+def _profile_from_flat(section: str, cfg: dict) -> dict:
+    """把旧的单配置扁平字段升格为一条 profile。"""
+    base = DEFAULT_SETTINGS.get(section, {})
+    merged = {**base, **(cfg or {})}
+    defaults = PROFILE_DEFAULTS[section]
+    retries = merged.get("retries")
+    return {
+        "id": uid("PRF"),
+        "name": str(merged.get("model") or merged.get("provider") or section),
+        "provider": str(merged.get("provider") or ""),
+        "apiKey": str(merged.get("apiKey") or ""),
+        "baseUrl": str(merged.get("baseUrl") or ""),
+        "model": str(merged.get("model") or ""),
+        "timeout": int(merged.get("timeout") or defaults["timeout"]),
+        "retries": int(defaults["retries"] if retries is None else retries),
+        "priority": int(merged.get("priority") or 0),
+        "enabled": bool(merged.get("enabled", True)),
+    }
+
+
+def _normalize_profile(section: str, entry: dict) -> dict:
+    """补齐单条 profile 的缺失字段并做类型收敛（前端/旧数据都可能缺字段）。"""
+    defaults = PROFILE_DEFAULTS[section]
+    retries = entry.get("retries")
+    return {
+        "id": str(entry.get("id")),
+        "name": str(entry.get("name") or entry.get("model") or entry.get("provider") or section),
+        "provider": str(entry.get("provider") or ""),
+        "apiKey": str(entry.get("apiKey") or ""),
+        "baseUrl": str(entry.get("baseUrl") or ""),
+        "model": str(entry.get("model") or ""),
+        "timeout": int(entry.get("timeout") or defaults["timeout"]),
+        "retries": int(defaults["retries"] if retries is None else retries),
+        "priority": int(entry.get("priority") or 0),
+        "enabled": bool(entry.get("enabled", True)),
+    }
+
+
+def _normalize_profiles(settings: dict) -> None:
+    """保证 llmProfiles / activeProfile / modelPool 结构完整；缺 profile 时由扁平字段迁移。"""
+    profiles = settings.get("llmProfiles")
+    profiles = profiles if isinstance(profiles, dict) else {}
+    active = settings.get("activeProfile")
+    active = active if isinstance(active, dict) else {}
+    for section in PROFILE_SECTIONS:
+        entries = profiles.get(section)
+        entries = [e for e in entries if isinstance(e, dict) and e.get("id")] if isinstance(entries, list) else []
+        entries = [_normalize_profile(section, e) for e in entries]
+        if not entries:
+            entries = [_profile_from_flat(section, settings.get(section) or {})]
+        if active.get(section) not in {e["id"] for e in entries}:
+            active[section] = entries[0]["id"]
+        profiles[section] = entries
+    settings["llmProfiles"] = profiles
+    settings["activeProfile"] = active
+    pool = settings.get("modelPool")
+    pool = pool if isinstance(pool, dict) else {}
+    settings["modelPool"] = {"enabled": bool(pool.get("enabled"))}
+
+
+def _apply_active_profile(settings: dict) -> None:
+    """把各段激活配置展开回扁平字段（llm / vision / ocr），供既有消费方直接读取。"""
+    profiles = settings["llmProfiles"]
+    active = settings["activeProfile"]
+    for section in PROFILE_SECTIONS:
+        chosen = next((p for p in profiles[section] if p["id"] == active.get(section)), profiles[section][0])
+        settings[section] = {
+            "profileId": chosen["id"],
+            "provider": chosen["provider"],
+            "apiKey": chosen["apiKey"],
+            "baseUrl": chosen["baseUrl"],
+            "model": chosen["model"],
+            "timeout": chosen["timeout"],
+            "retries": chosen["retries"],
+        }
+
+
+def _fill_env_profiles(settings: dict, env_llm: dict, env_vision: dict) -> None:
+    """环境变量只补齐空字段，绝不覆盖用户已保存的选择。"""
+    target = {"llm": env_llm, "vision": env_vision}
+    for section, env in target.items():
+        if not env:
+            continue
+        for profile in settings["llmProfiles"][section]:
+            for key, val in env.items():
+                if val and not profile.get(key):
+                    profile[key] = val
 
 
 def get_settings(user_id: str | None = None) -> dict:
@@ -544,16 +646,18 @@ def get_settings(user_id: str | None = None) -> dict:
         for key, val in ENV_LLM.items():
             if val and not settings.get("llm", {}).get(key):
                 settings.setdefault("llm", {})[key] = val
-        settings["_ownerId"] = user_id
-        return settings
-    # 从未保存过设置：环境变量覆盖默认值（README 文档化的 docker 启动方式）
-    settings = json.loads(json.dumps(DEFAULT_SETTINGS))
-    for key, val in ENV_VISION.items():
-        if val:
-            settings["vision"][key] = val
-    for key, val in ENV_LLM.items():
-        if val:
-            settings["llm"][key] = val
+    else:
+        # 从未保存过设置：环境变量覆盖默认值（README 文档化的 docker 启动方式）
+        settings = json.loads(json.dumps(DEFAULT_SETTINGS))
+        for key, val in ENV_VISION.items():
+            if val:
+                settings["vision"][key] = val
+        for key, val in ENV_LLM.items():
+            if val:
+                settings["llm"][key] = val
+    _normalize_profiles(settings)
+    _fill_env_profiles(settings, ENV_LLM, ENV_VISION)
+    _apply_active_profile(settings)
     settings["_ownerId"] = user_id
     return settings
 
@@ -561,6 +665,8 @@ def get_settings(user_id: str | None = None) -> dict:
 def save_settings(settings: dict, user_id: str | None = None) -> dict:
     # _ownerId 是运行时注入的归属标记，绝不落库
     settings = {k: v for k, v in settings.items() if not k.startswith("_")}
+    # 结构归一：老客户端（不带 llmProfiles）提交时由扁平字段补出单条配置，避免配置丢失
+    _normalize_profiles(settings)
     with _lock:
         if user_id:
             _conn.execute(

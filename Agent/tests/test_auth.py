@@ -13,6 +13,7 @@ from PIL import Image
 
 from app import auth, db
 from app.main import app
+from app.pipeline import image_review, llm
 
 
 def png(color="red", size=(32, 32)):
@@ -128,6 +129,46 @@ def test_settings_masked_and_isolated(anon, alice):
     make_bob(anon)
     bob_settings = anon.get("/api/settings").json()
     assert "supersecret" not in str(bob_settings)
+
+
+def test_settings_test_uses_stored_key_for_masked_value(anon, alice, monkeypatch):
+    """回归：把 GET 返回的脱敏串回传到 /api/settings/test 时，必须回退到已存密钥。
+
+    前端只能拿到脱敏串（****xxxx）。若把它当真实密钥去探测，就会出现
+    「保存后测试正常、切走页面再回来就测不通」——本用例锁定该行为。
+    """
+    secret = "sk-supersecretkey1234"
+    anon.put("/api/settings", json={
+        "llm": {"provider": "OpenAI", "apiKey": secret, "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o-mini"},
+        "vision": {"provider": "Custom", "apiKey": secret, "baseUrl": "https://vision.invalid/v1", "model": "vision"},
+    })
+    masked = anon.get("/api/settings").json()
+    assert masked["llm"]["apiKey"].startswith("****") and masked["llm"]["apiKey"] != secret
+
+    seen = {}
+    ok = {"ok": True, "latencyMs": 1, "message": "ok"}
+
+    def record(bucket):
+        def fn(settings):
+            seen[bucket] = settings
+            return ok
+        return fn
+
+    monkeypatch.setattr(llm, "test_connection", record("llm"))
+    monkeypatch.setattr(image_review, "test_connection", record("vision"))
+
+    # 脱敏串回传 → 使用已存密钥
+    first = anon.post("/api/settings/test", json={"kind": "llm", "apiKey": masked["llm"]["apiKey"]})
+    assert first.status_code == 200, first.text
+    assert first.json()["ok"] is True
+    assert seen["llm"]["llm"]["apiKey"] == secret
+    assert anon.post("/api/settings/test", json={"kind": "vision", "apiKey": masked["vision"]["apiKey"]}).json()["ok"] is True
+    assert seen["vision"]["vision"]["apiKey"] == secret
+    # 完全不传 key → 同样回退到已存密钥
+    assert anon.post("/api/settings/test", json={"kind": "llm"}).json()["ok"] is True
+    # 真正的新明文仍然优先生效
+    assert anon.post("/api/settings/test", json={"kind": "llm", "apiKey": "sk-brand-new-key"}).json()["ok"] is True
+    assert seen["llm"]["llm"]["apiKey"] == "sk-brand-new-key"
 
 
 def test_bearer_token_auth_and_revoke(anon, alice):

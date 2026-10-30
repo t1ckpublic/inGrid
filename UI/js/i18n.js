@@ -558,7 +558,31 @@
     'Text Model (LLM)': '文本模型（LLM）',
     'Vision Model': '视觉模型',
     'OCR Engine': 'OCR 引擎',
-    'Configure the compliance agent, scanner runtime and interface preferences': '配置合规代理、扫描运行时与界面偏好'
+    'Configure the compliance agent, scanner runtime and interface preferences': '配置合规代理、扫描运行时与界面偏好',
+    'Saved — leave blank to keep it': '已保存，留空表示不修改',
+    /* ---- 大模型页：同类型多配置 / 模型池 ---- */
+    'Model Pool': '模型池',
+    'Failover polling': '故障转移轮询',
+    'Multiple configurations of the same type are tried in order with automatic failover': '同类型的多条配置会按优先级依次尝试，失败自动切换下一条',
+    'Add configuration': '添加配置',
+    'Vision Provider': '视觉服务商',
+    'Used only for image review of uploaded photos; supports OpenAI-compatible multimodal input.': '仅用于上传图片的画面审查，接口需支持 OpenAI-compatible 多模态图片输入。',
+    'Active': '激活',
+    'Disabled': '已停用',
+    'Circuit open': '已熔断',
+    'failures': '次失败',
+    'Set as active': '设为激活',
+    'Reset': '恢复',
+    'Status reset': '状态已恢复',
+    'Edit': '编辑',
+    'At least one configuration is required': '至少保留一条配置',
+    'Delete this configuration?': '删除这条配置？',
+    'Fetch models': '获取模型列表',
+    'Model list fetched': '已获取模型列表',
+    'No models returned by the provider': '服务商未返回模型列表',
+    'Timeout (seconds)': '超时（秒）',
+    'Retries': '重试次数',
+    'Refresh status': '刷新状态'
   };
 
   function t(key) {

@@ -182,7 +182,7 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
                 # 仅保留识别到文字的块（无文字的样式图不进结果）
                 product["ocr"] = [
                     r for idx, blob in enumerate(rec.get("_images", []))
-                    if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}")) and r["text"]
+                    if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}", settings)) and r["text"]
                 ]
             elif name == "AI compliance analysis":
                 product_findings = review.review_product(product, task.get("platform") or "Amazon", settings, lambda: db.uid("FND"))
@@ -309,7 +309,7 @@ def _analyze_product(task: dict, product: dict, settings: dict, stop: threading.
 
         product["ocr"] = [
             r for idx, blob in enumerate(image_blobs)
-            if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}")) and r["text"]
+            if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}", settings)) and r["text"]
         ]
         if advance(78, 6):
             return
@@ -554,7 +554,7 @@ def _run_images(task_id: str, stop: threading.Event) -> None:
                 for index, blob in enumerate(blobs):
                     if stop.is_set():
                         return
-                    product["ocr"].append(image_review.run_ocr(blob, f"IMG-{index + 1}"))
+                    product["ocr"].append(image_review.run_ocr(blob, f"IMG-{index + 1}", settings))
                     if not checkpoint():
                         return
             elif i == 2:

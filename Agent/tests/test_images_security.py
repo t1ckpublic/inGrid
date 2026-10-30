@@ -135,12 +135,14 @@ def test_capability_api_has_independent_fields_and_no_fallback(monkeypatch):
     monkeypatch.setattr(secrets, "choice", lambda seq: seq[0])
     captured = []
     def chat(messages, settings, **kwargs):
-        captured.append(settings)
+        captured.append((settings, kwargs))
         return '{"color":"red","count":1}'
     monkeypatch.setattr(llm, "chat", chat)
     with TestClient(app) as client:
         assert client.post("/api/settings/test", json={"kind": "vision", **VISION}).json()["ok"] is True
-        assert captured == [{"llm": VISION}]
+        # 完整 settings 传入，但必须落在 vision 段落（不复用文本模型字段）
+        assert captured[0][0] == {"vision": VISION}
+        assert captured[0][1]["section"] == "vision"
         assert client.post("/api/settings/test", json={"kind": "vision"}).json()["ok"] is False
         assert len(captured) == 1
 
@@ -262,7 +264,9 @@ def test_independent_credentials_and_image_resize(monkeypatch):
     _, state = image_review.model_review(png(size=(3000, 1000)), "IMG-1", {"id": "P", "name": "x", "data": {}}, "", "Amazon", settings, "vision", lambda: "F")
     assert state["status"] == "completed"
     messages, supplied, kwargs = calls[0]
-    assert supplied == {"llm": VISION}
+    # 传入完整 settings，但审查必须落在 vision 段落（独立凭据，绝不回退文本模型）
+    assert kwargs["section"] == "vision"
+    assert supplied["vision"] == VISION
     assert kwargs["retries"] == 0
     uri = messages[1]["content"][1]["image_url"]["url"]
     with Image.open(io.BytesIO(base64.b64decode(uri.split(",")[1]))) as image:
@@ -326,7 +330,7 @@ def test_incomplete_empty_findings_html_is_explicit(monkeypatch):
 
 
 def test_ocr_invalid_and_authorization_self_claim_not_downgraded(monkeypatch):
-    monkeypatch.setattr(ocr, "ocr_image", lambda blob, iid: {"imageId": iid, "text": "licensed Nike", "confidence": float("nan"), "regions": []})
+    monkeypatch.setattr(ocr, "ocr_image", lambda blob, iid, settings=None: {"imageId": iid, "text": "licensed Nike", "confidence": float("nan"), "regions": []})
     assert image_review.run_ocr(png(), "IMG-1")["status"] == "failed"
     product = {"id": "P", "data": {"name": "Nike", "brand": "Nike"}, "ocr": [{"imageId": "IMG-1", "text": "Nike authorized official"}]}
     findings = image_review.rule_review(product, "Amazon", lambda: db.uid("FND"))
@@ -396,12 +400,57 @@ def test_capability_test_checks_pixels_not_models_and_redacts(monkeypatch):
     assert image_review.test_connection({"vision": {}})["ok"] is False
 
 
+def test_base_url_with_full_endpoint_is_not_doubled(monkeypatch):
+    """回归：用户在 Base URL 里贴完整接口地址（.../v1/chat/completions）时，
+    不得再拼一次路径 —— 否则会请求 .../chat/completions/chat/completions 得到 404，
+    并误报成“凭据/图片能力不可用”。各家工具对这一栏的约定不一致（Trae 要完整
+    地址，Lobe/Cherry Studio 只要 /v1），服务端两种写法都要能接。"""
+    full = "https://api.siliconflow.cn/v1/chat/completions"
+    for raw in ("https://api.siliconflow.cn/v1", "https://api.siliconflow.cn/v1/",
+                full, full + "/"):
+        cfg = {"apiKey": "k", "baseUrl": raw, "model": "m"}
+        assert llm._endpoint(cfg, "/chat/completions") == full
+        assert llm._endpoint(cfg, "/models") == "https://api.siliconflow.cn/v1/models"
+
+    import secrets
+    monkeypatch.setattr(secrets, "choice", lambda seq: seq[0])
+    seen = {}
+
+    def chat(messages, settings, **kwargs):
+        seen["url"] = llm._endpoint(settings.get("vision") or settings["llm"], "/chat/completions")
+        return '{"color":"red","count":1}'
+
+    monkeypatch.setattr(llm, "chat", chat)
+    assert image_review.test_connection({"vision": {**VISION, "baseUrl": full}})["ok"] is True
+    assert seen["url"] == full
+
+
+def test_test_error_message_maps_status_codes_without_leaking():
+    def status_error(code):
+        request = httpx.Request("POST", "https://api.siliconflow.cn/v1/chat/completions")
+        return httpx.HTTPStatusError("boom", request=request, response=httpx.Response(code, request=request))
+
+    assert "404" in image_review.test_error_message(status_error(404))
+    assert "API Key" in image_review.test_error_message(status_error(401))
+    assert "429" in image_review.test_error_message(status_error(429))
+    # 硅基流动对“模型不存在”返回 400/20012，提示需指向模型 ID
+    assert "模型 ID" in image_review.test_error_message(status_error(400))
+    # 提示里不得出现请求 URL 与密钥
+    for code in (400, 404, 401, 500):
+        message = image_review.test_error_message(status_error(code))
+        assert "siliconflow" not in message and "Bearer" not in message
+    # 正式审查路径仍使用不暴露细节的 safe_error，两者互不影响
+    assert "credentials" in image_review.safe_error(status_error(404))
+
+
 def test_api_report_images_status_settings_and_legacy_regression(monkeypatch):
     with TestClient(app) as client:
         old = {"llm": {"provider": "OpenAI", "apiKey": "", "baseUrl": "", "model": ""}, "scanner": db.DEFAULT_SETTINGS["scanner"]}
         assert client.put("/api/settings", json=old).status_code == 200
         settings = client.get("/api/settings").json()
-        assert settings["vision"] == db.DEFAULT_SETTINGS["vision"]
+        # vision 段落是"激活配置的展开视图"，核心四项与默认值一致（另含 profileId/timeout/retries）
+        for key, value in db.DEFAULT_SETTINGS["vision"].items():
+            assert settings["vision"][key] == value
         response = client.post("/api/scans/images", files=[("files", ("a.png", png(), "image/png"))])
         task_id = response.json()["id"]
         rec = wait(task_id)

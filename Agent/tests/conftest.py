@@ -55,7 +55,7 @@ def isolated_state(monkeypatch):
         raise AssertionError("External APIs are forbidden in tests")
 
     monkeypatch.setattr(llm, "chat", no_network)
-    monkeypatch.setattr(ocr, "ocr_image", lambda blob, iid: {
+    monkeypatch.setattr(ocr, "ocr_image", lambda blob, iid, settings=None: {
         "imageId": iid, "text": "", "language": "unknown", "confidence": 0.0, "regions": [],
     })
     for rec in db.list_records():

@@ -33,7 +33,7 @@ services:
       dockerfile: UI/Dockerfile
     container_name: ingrid-ui
     ports:
-      - "18271:80"
+      - "18310:80"
     depends_on:
       agent:
         condition: service_started

@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 
-from . import rag
+from . import model_pool, rag
 from .. import db
 
 log = logging.getLogger("llm")
@@ -58,9 +58,25 @@ def llm_configured(settings: dict) -> bool:
     return bool(llm.get("apiKey") and llm.get("baseUrl"))
 
 
-def _endpoint(settings: dict, path: str) -> str:
-    base = (settings.get("llm", {}).get("baseUrl") or "").rstrip("/")
-    return f"{base}{path}"
+def normalize_base_url(raw: str) -> str:
+    """把用户填写的 Base URL 归一化为服务根（形如 ``https://host/v1``）。
+
+    各家工具对「Base URL」这一栏的约定不一致：Lobe Chat / Cherry Studio 填
+    ``https://host/v1``（由工具自己拼 /chat/completions），而 Trae 等把整栏当
+    最终请求地址，要求填 ``https://host/v1/chat/completions``。若不兼容后者，
+    我们会对完整地址再拼一次路径（``.../chat/completions/chat/completions``），
+    服务端返回 404，却报成“凭据/图片能力不可用”，极难排查。
+    这里统一剥掉用户已经写全的端点后缀，两种写法都能用。
+    """
+    base = (raw or "").strip().rstrip("/")
+    for suffix in ("/chat/completions", "/completions", "/models"):
+        if base.endswith(suffix):
+            return base[: -len(suffix)].rstrip("/")
+    return base
+
+
+def _endpoint(cfg: dict, path: str) -> str:
+    return f"{normalize_base_url(cfg.get('baseUrl'))}{path}"
 
 
 def _record_usage(usage: Any, model: str, kind: str, source: str, owner_id: str | None = None,
@@ -100,26 +116,17 @@ def _record_failure(model: str, kind: str, source: str, owner_id: str | None,
         log.warning("failure metering skipped: %s", meter_exc)
 
 
-def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_tokens: int = 4096, retries: int = 2,
-         kind: str = "text", source: str = "chat") -> str:
-    """调用 OpenAI 兼容 chat completions，返回文本内容。
+def chat_once(cfg: dict, messages: list[dict], timeout: float = 120.0, max_tokens: int = 4096,
+              retries: int = 2, kind: str = "text", source: str = "chat",
+              owner_id: str | None = None) -> str:
+    """向单一配置发起一次调用（内部含重试），成功返回文本内容。
 
-    推理型模型（如 DeepSeek R 系）reasoning 与 content 共享 max_tokens，
-    复杂任务需调大 max_tokens，否则 content 会被推理耗尽为空。
     网络抖动（DNS/连接/读超时）与限流/服务端错误（429/5xx）自动重试；
     其它 HTTP 错误（401/403/404 等凭据或路径问题）立即抛出，重试无意义。
-
-    计量：成功响应若带 usage 字段，按 kind（text/vision）与 source（调用场景）
-    落库到 token_usage 表，供仪表盘统计；计量失败不影响主流程。
-
-    无状态保证：每次调用都是独立的 stateless HTTP 请求，绝不维护或复用跨
-    商品 / 跨任务的对话历史。所有调用方（adjudicate_findings / llm_review /
-    rewrite_listing）每次传入全新 messages，避免不同扫描任务共享同一上下文。
     """
-    llm = settings.get("llm", {})
-    headers = {"Authorization": f"Bearer {llm.get('apiKey', '')}"}
+    headers = {"Authorization": f"Bearer {cfg.get('apiKey', '')}"}
     payload = {
-        "model": llm.get("model") or "gpt-4o-mini",
+        "model": cfg.get("model") or "gpt-4o-mini",
         "messages": messages,
         "temperature": 0.1,
         "max_tokens": max_tokens,
@@ -129,16 +136,16 @@ def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_token
     for attempt in range(retries + 1):
         try:
             with httpx.Client(timeout=timeout) as client:
-                resp = client.post(_endpoint(settings, "/chat/completions"), json=payload, headers=headers)
+                resp = client.post(_endpoint(cfg, "/chat/completions"), json=payload, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
-            _record_usage(data.get("usage"), payload["model"], kind, source, owner_id=settings.get("_ownerId"),
+            _record_usage(data.get("usage"), payload["model"], kind, source, owner_id=owner_id,
                           latency_ms=int((time.monotonic() - started_at) * 1000), attempts=attempt + 1)
             return data["choices"][0]["message"]["content"]
         except httpx.HTTPStatusError as exc:
             # 429 限流 / 5xx 服务端故障值得重试；4xx 其它错误是请求本身的问题
             if exc.response.status_code != 429 and exc.response.status_code < 500:
-                _record_failure(payload["model"], kind, source, settings.get("_ownerId"),
+                _record_failure(payload["model"], kind, source, owner_id,
                                 int((time.monotonic() - started_at) * 1000), attempt + 1, exc)
                 raise
             last_exc = exc
@@ -148,21 +155,81 @@ def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_token
             log.warning("LLM call attempt %d failed: %s", attempt + 1, exc)
         if attempt < retries:
             time.sleep(1.0 * (attempt + 1))
-    _record_failure(payload["model"], kind, source, settings.get("_ownerId"),
+    _record_failure(payload["model"], kind, source, owner_id,
                     int((time.monotonic() - started_at) * 1000), retries + 1, last_exc)
     raise last_exc  # type: ignore[misc]
+
+
+def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_tokens: int = 4096, retries: int = 2,
+         kind: str = "text", source: str = "chat", section: str = "llm") -> str:
+    """调用 OpenAI 兼容 chat completions，返回文本内容。
+
+    推理型模型（如 DeepSeek R 系）reasoning 与 content 共享 max_tokens，
+    复杂任务需调大 max_tokens，否则 content 会被推理耗尽为空。
+
+    多配置故障转移：当模型池启用（settings.modelPool.enabled）且该段落存在多条
+    启用配置时，按优先级依次尝试，任一条失败即自动切换到下一条，并对失败配置
+    记失败/熔断（见 pipeline/model_pool.py）。池关闭时只用当前激活配置，
+    行为与改造前完全一致。
+
+    计量：成功响应若带 usage 字段，按 kind（text/vision/ocr）与 source（调用场景）
+    落库到 token_usage 表，供仪表盘统计；计量失败不影响主流程。
+
+    无状态保证：每次调用都是独立的 stateless HTTP 请求，绝不维护或复用跨
+    商品 / 跨任务的对话历史。所有调用方（adjudicate_findings / llm_review /
+    rewrite_listing）每次传入全新 messages，避免不同扫描任务共享同一上下文。
+    """
+    candidates = model_pool.candidates(settings, section)
+    owner_id = settings.get("_ownerId")
+    last_exc: Exception | None = None
+    for index, cfg in enumerate(candidates):
+        profile_retries = cfg.get("retries")
+        effective_retries = retries if profile_retries is None else int(profile_retries)
+        effective_timeout = float(cfg.get("timeout") or timeout)
+        try:
+            text = chat_once(cfg, messages, timeout=effective_timeout, max_tokens=max_tokens,
+                             retries=effective_retries, kind=kind, source=source, owner_id=owner_id)
+        except (httpx.HTTPError, KeyError, json.JSONDecodeError) as exc:
+            last_exc = exc
+            model_pool.report_failure(cfg.get("profileId"), f"{type(exc).__name__}: {exc}")
+            if index < len(candidates) - 1:
+                log.warning("model pool [%s]: profile %s failed (%s), trying next",
+                            section, cfg.get("profileId"), type(exc).__name__)
+                continue
+            raise
+        model_pool.report_success(cfg.get("profileId"))
+        return text
+    raise last_exc  # type: ignore[misc]
+
+
+def list_models(cfg: dict) -> dict[str, Any]:
+    """GET {base}/models，返回 {ok, models, message}——供配置页下拉选择模型 ID。"""
+    if not (cfg.get("apiKey") and cfg.get("baseUrl")):
+        return {"ok": False, "models": [], "message": "No apiKey/baseUrl configured"}
+    headers = {"Authorization": f"Bearer {cfg.get('apiKey', '')}"}
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            resp = client.get(_endpoint(cfg, "/models"), headers=headers)
+        if resp.status_code >= 400:
+            return {"ok": False, "models": [], "message": f"HTTP {resp.status_code} from provider"}
+        data = resp.json()
+        items = data.get("data") if isinstance(data, dict) else None
+        models = [str(m["id"]) for m in items if isinstance(m, dict) and m.get("id")] if isinstance(items, list) else []
+        return {"ok": True, "models": models[:300], "message": f"{len(models)} models"}
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"ok": False, "models": [], "message": f"{type(exc).__name__}: provider did not return a model list"}
 
 
 def test_connection(settings: dict) -> dict[str, Any]:
     """真实探测 LLM 端点（GET /models），返回 {ok, latencyMs, message}。"""
     if not llm_configured(settings):
         return {"ok": False, "latencyMs": 0, "message": "No LLM apiKey/baseUrl configured"}
-    llm = settings.get("llm", {})
-    headers = {"Authorization": f"Bearer {llm.get('apiKey', '')}"}
+    cfg = settings.get("llm", {})
+    headers = {"Authorization": f"Bearer {cfg.get('apiKey', '')}"}
     started = time.monotonic()
     try:
         with httpx.Client(timeout=15.0) as client:
-            resp = client.get(_endpoint(settings, "/models"), headers=headers)
+            resp = client.get(_endpoint(cfg, "/models"), headers=headers)
         latency = int((time.monotonic() - started) * 1000)
         if resp.status_code < 400:
             return {"ok": True, "latencyMs": latency, "message": "Connection established"}

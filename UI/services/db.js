@@ -19,6 +19,10 @@
       llm: { provider: 'OpenAI', apiKey: '', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
       vision: { provider: 'OpenAI-compatible', apiKey: '', baseUrl: '', model: '' },
       ocr: { provider: 'Built-in RapidOCR', apiKey: '', baseUrl: '', model: 'ch_PP-OCRv4' },
+      /* 同类型多配置：每条 profile 为一个模型/引擎端点；activeProfile 指定主用配置 */
+      llmProfiles: { llm: [], vision: [], ocr: [] },
+      activeProfile: { llm: '', vision: '', ocr: '' },
+      modelPool: { enabled: false },
       agent: { endpoint: window.location.origin + '/api', apiKey: '', status: 'unknown' },
       scanner: { timeout: 30000, retryCount: 3, concurrentTasks: 4, requestDelay: 500 }
     };

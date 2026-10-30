@@ -53,6 +53,15 @@
       .model-tab { border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.55); background: color-mix(in srgb, var(--muted) 25%, var(--background)); padding: 0.45rem 0.9rem; font-size: 0.85rem; cursor: pointer; transition: background-color 0.15s ease; display: inline-flex; align-items: center; gap: 0.4rem; }
       .model-tab:hover { background: color-mix(in srgb, var(--muted) 45%, var(--background)); }
       .model-tab.active { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); background: color-mix(in srgb, var(--primary) 10%, var(--background)); font-weight: 600; }
+
+      /* 配置卡片列表（同类型多配置） */
+      .profile-card { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: 0.7rem 0.85rem; border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.7); background: color-mix(in srgb, var(--muted) 22%, var(--background)); }
+      .profile-card.off { opacity: 0.6; }
+      .profile-body { flex: 1 1 15rem; min-width: 0; display: grid; gap: 2px; }
+      .profile-title { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+      .profile-sub { font-size: 0.74rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .profile-side { display: grid; justify-items: end; gap: 4px; }
+      .profile-actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; margin-left: auto; }
     </style>
 </head>
 <body class="min-h-screen font-sans antialiased">
@@ -94,6 +103,20 @@
           <span data-i18n="Independent configuration for the text model, vision model and OCR engine used by scans">扫描使用的文本模型、视觉模型与 OCR 引擎的独立配置</span>
         </div>
 
+        <div class="card">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta" data-i18n="Model Pool">Model Pool</span>
+              <span class="section-title" data-i18n="Failover polling">Failover polling</span>
+              <span class="subtitle" data-i18n="Multiple configurations of the same type are tried in order with automatic failover">同类型的多条配置会按优先级依次尝试，失败自动切换下一条</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span class="badge badge-pending" id="pool-state"></span>
+              <label class="switch"><input type="checkbox" id="pool-enabled"><span class="track"></span></label>
+            </div>
+          </div>
+        </div>
+
         <div class="model-tabs" role="tablist">
           <button type="button" class="model-tab active" data-tab="llm" role="tab"><i class="ic ic-sm" data-lucide="message-square"></i> <span data-i18n="Text Model (LLM)">Text Model (LLM)</span></button>
           <button type="button" class="model-tab" data-tab="vision" role="tab"><i class="ic ic-sm" data-lucide="scan-eye"></i> <span data-i18n="Vision Model">Vision Model</span></button>
@@ -105,86 +128,43 @@
             <div class="stack">
               <span class="meta" data-i18n="Language Model">Language Model</span>
               <span class="section-title" data-i18n="LLM Provider">LLM Provider</span>
-              <span class="subtitle" data-i18n="Model used for compliance analysis of product listings.">Model used for compliance analysis of product listings.</span>
+              <span class="subtitle" data-i18n="Model used for compliance analysis of product listings.">用于商品 listing 合规分析的模型。</span>
             </div>
+            <button type="button" class="btn btn-secondary" data-add="llm"><i class="ic" data-lucide="plus"></i> <span data-i18n="Add configuration">添加配置</span></button>
           </div>
           <hr class="hr">
-          <div class="form-grid">
-            <div class="field">
-              <label class="label" for="llm-provider" data-i18n="Provider">Provider</label>
-              <select class="select" id="llm-provider"></select>
-            </div>
-            <div class="field">
-              <label class="label" for="llm-model" data-i18n="Model">Model</label>
-              <input class="input mono" id="llm-model" type="text" placeholder="gpt-4o-mini" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="llm-base" data-i18n="Base URL">Base URL</label>
-              <input class="input mono" id="llm-base" type="text" placeholder="https://api.openai.com/v1" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="llm-key" data-i18n="API Key">API Key</label>
-              <input class="input mono" id="llm-key" type="password" placeholder="sk-..." autocomplete="off">
-            </div>
-            <div class="field">
-              <button type="button" class="btn btn-secondary" id="test-llm"><i class="ic" data-lucide="plug-zap"></i> <span data-i18n="Test Connection">Test Connection</span></button>
-            </div>
-          </div>
+          <div class="stack" id="llm-profiles"></div>
         </div>
 
-        <section class="card hidden" data-panel="vision" id="vision-settings" aria-labelledby="vision-title">
-          <div class="card-head"><div class="stack">
-            <span class="meta">Vision Model · Independent Configuration</span>
-            <h2 class="section-title" id="vision-title" style="margin:0">独立视觉模型</h2>
-            <span class="subtitle">仅用于上传图片的画面审查，不复用或替换文本模型设置。接口需支持 OpenAI-compatible chat-completions 多模态图片输入。</span>
-          </div></div>
-          <hr class="hr">
-          <div class="form-grid">
-            <div class="field"><label class="label" for="vision-provider">Provider</label><select class="select" id="vision-provider"></select></div>
-            <div class="field"><label class="label" for="vision-model">Model</label><input class="input mono" id="vision-model" type="text" autocomplete="off" placeholder="填写支持图片输入的模型 ID"></div>
-            <div class="field"><label class="label" for="vision-base">Base URL</label><input class="input mono" id="vision-base" type="url" autocomplete="off" placeholder="填写兼容接口地址，通常以 /v1 结尾"></div>
-            <div class="field"><label class="label" for="vision-key">API Key</label><input class="input mono" id="vision-key" type="password" autocomplete="off"></div>
-            <div class="field full"><p class="hint" id="vision-test-note">能力测试会向当前填写的视觉 API 发送程序生成的测试图片，验证模型确实理解图片，而不是只检查连接；可能产生费用。不会使用您上传的商品图片。</p></div>
-            <div class="field"><button type="button" class="btn btn-secondary" id="test-vision" aria-describedby="vision-test-note"><i class="ic" data-lucide="scan-eye"></i> 测试图片理解能力（可能收费）</button></div>
+        <div class="card hidden" data-panel="vision">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta" data-i18n="Vision Model">Vision Model</span>
+              <span class="section-title" data-i18n="Vision Provider">Vision Provider</span>
+              <span class="subtitle" data-i18n="Used only for image review of uploaded photos; supports OpenAI-compatible multimodal input.">仅用于上传图片的画面审查，接口需支持 OpenAI-compatible 多模态图片输入。</span>
+            </div>
+            <button type="button" class="btn btn-secondary" data-add="vision"><i class="ic" data-lucide="plus"></i> <span data-i18n="Add configuration">添加配置</span></button>
           </div>
-          <div id="vision-test-result" class="hint mt-3" role="status" aria-live="polite"></div>
-        </section>
+          <hr class="hr">
+          <div class="stack" id="vision-profiles"></div>
+        </div>
 
         <div class="card hidden" data-panel="ocr">
           <div class="card-head">
             <div class="stack">
               <span class="meta" data-i18n="Optical Character Recognition">Optical Character Recognition</span>
               <span class="section-title" data-i18n="OCR Provider">OCR Provider</span>
-              <span class="subtitle" data-i18n="Engine used to extract text from product images.">Engine used to extract text from product images.</span>
+              <span class="subtitle" data-i18n="Engine used to extract text from product images.">用于从商品图片中提取文字的引擎。</span>
             </div>
+            <button type="button" class="btn btn-secondary" data-add="ocr"><i class="ic" data-lucide="plus"></i> <span data-i18n="Add configuration">添加配置</span></button>
           </div>
           <hr class="hr">
-          <div class="form-grid">
-            <div class="field">
-              <label class="label" for="ocr-provider" data-i18n="Provider">Provider</label>
-              <select class="select" id="ocr-provider"></select>
-            </div>
-            <div class="field">
-              <label class="label" for="ocr-model" data-i18n="Model">Model</label>
-              <input class="input mono" id="ocr-model" type="text" placeholder="default" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="ocr-base" data-i18n="Base URL">Base URL</label>
-              <input class="input mono" id="ocr-base" type="text" placeholder="https://ocr.example.com" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="ocr-key" data-i18n="API Key">API Key</label>
-              <input class="input mono" id="ocr-key" type="password" placeholder="sk-..." autocomplete="off">
-            </div>
-            <div class="field">
-              <button type="button" class="btn btn-secondary" id="test-ocr"><i class="ic" data-lucide="plug-zap"></i> <span data-i18n="Test Connection">Test Connection</span></button>
-            </div>
-          </div>
+          <div class="stack" id="ocr-profiles"></div>
         </div>
 
         <div class="flex items-center justify-between">
-          <span class="tiny" id="autosave-note" data-i18n="Changes are saved automatically.">Changes are saved automatically.</span>
-          <button type="button" class="btn btn-primary" id="save"><i class="ic" data-lucide="save"></i> <span data-i18n="Save Settings">Save Settings</span></button>
+          <span class="tiny" id="models-note" data-i18n="Changes are saved automatically.">改动会立即保存。</span>
+          <button type="button" class="btn btn-secondary" id="pool-refresh"><i class="ic" data-lucide="refresh-cw"></i> <span data-i18n="Refresh status">刷新状态</span></button>
         </div>
       </div>
     </main>

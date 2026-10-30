@@ -46,7 +46,7 @@
     '.logo { width: 22px; height: 22px; display: block;' +
     '  filter: brightness(0) invert(1); }' +  /* 品牌黑标反白，深色按钮底上可见 */
     '.btn:hover .logo { filter: brightness(0) invert(1); }' +
-    '.spin { width: 12px; height: 12px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;' +
+    '.spin { display: inline-block; vertical-align: -2px; width: 12px; height: 12px; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;' +
     '  border-radius: 50%; animation: cpspin .7s linear infinite; }' +
     '@keyframes cpspin { to { transform: rotate(360deg); } }' +
     '.toast { position: fixed; left: 12px; top: calc(50% + 34px); transform: none; z-index: 2147483646;' +
@@ -72,10 +72,13 @@
   var busy = false;
   var toastTimer = null;
 
-  function showToast(html, isErr) {
+  /* sticky=true 时不自动淡出：用于「滚动加载…」这类需要持续到下一步结果出现的提示，
+   * 每次 captureAndSend 的结束分支都会再调一次 showToast 把它替换掉。 */
+  function showToast(html, isErr, sticky) {
     toast.className = 'toast show' + (isErr ? ' err' : '');
     toast.innerHTML = html;
     if (toastTimer) clearTimeout(toastTimer);
+    if (sticky) { toastTimer = null; return; }
     toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 6000);
   }
 
@@ -144,7 +147,8 @@
   btn.addEventListener('click', function () {
     if (busy) return;
     setBusy(true);
-    label.innerHTML = '<span class="spin"></span>滚动加载…';
+    // 按钮已改为纯图标（无 .label 文本节点），滚动提示改由 toast 呈现并保持显示
+    showToast('<span class="spin"></span>滚动加载…', false, true);
     autoScrollThenCapture(captureAndSend);
   });
 
