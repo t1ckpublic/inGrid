@@ -241,10 +241,22 @@ def test_chunked_actual_body_limited_before_parse(monkeypatch, headers):
     assert messages[0]["status"] == 413
 
 
-@pytest.mark.parametrize("raw", ["```json\n{\"issues\":[]}\n```", "{}", "{\"issues\":null}", "{\"issues\":[],\"extra\":1}", "garbage"])
+@pytest.mark.parametrize("raw", ["{}", "{\"issues\":null}", "{\"issues\":[],\"extra\":1}", "garbage"])
 def test_invalid_output_cannot_be_clean_result(raw):
     with pytest.raises(image_review.InvalidModelOutput):
         image_review.parse_issues(raw, "IMG-1", "P", "vision", lambda: "F")
+
+
+def test_fenced_or_explained_json_is_unwrapped_but_still_parsed_strictly():
+    """模型常把 JSON 包在 ```json 代码块或说明文字里：这只算「呈现」，剥掉后照常解析；
+    包装之下的语义校验一条不减（重复键、非 JSON 常量仍整体拒绝）。"""
+    payload = json.dumps({"issues": [ISSUE]})
+    for raw in ("```json\n" + payload + "\n```", "Here is the result:\n" + payload + "\nDone."):
+        findings = image_review.parse_issues(raw, "IMG-1", "P", "vision", lambda: "F")
+        assert findings[0]["evidence"] == ISSUE["location"]
+    for raw in ("```json\n{\"issues\":[],\"issues\":[]}\n```", "```json\n{\"issues\":[],\"ignored\":NaN}\n```"):
+        with pytest.raises(image_review.InvalidModelOutput):
+            image_review.parse_issues(raw, "IMG-1", "P", "vision", lambda: "F")
 
 
 @pytest.mark.parametrize("field,value", [("imageId", "IMG-99"), ("severity", "SAFE"), ("category", "unknown"), ("location", ""), ("problem", 42), ("recommendation", "x" * 1001), ("regulation", None)])
@@ -268,6 +280,10 @@ def test_independent_credentials_and_image_resize(monkeypatch):
     assert kwargs["section"] == "vision"
     assert supplied["vision"] == VISION
     assert kwargs["retries"] == 0
+    # 推理型模型的 reasoning 与 content 共享额度：额度给小会把 JSON 截断，
+    # 该步就会以「Invalid model JSON」告败，整单被判为覆盖不完整
+    assert image_review.MODEL_MAX_TOKENS >= 8192
+    assert kwargs["max_tokens"] == image_review.MODEL_MAX_TOKENS
     uri = messages[1]["content"][1]["image_url"]["url"]
     with Image.open(io.BytesIO(base64.b64decode(uri.split(",")[1]))) as image:
         assert max(image.size) == 2048

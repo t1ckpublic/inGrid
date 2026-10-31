@@ -30,7 +30,7 @@
 
 **OCR（识别商品图 / 单据文字）+ LLM/RAG（多语种合规审查、敏感词识别、自动生成审查报告）** 的全栈 Docker 应用。
 
-三端一体：**Web 控制台**（UI，纯静态）+ **审查服务**（Agent，FastAPI）+ **浏览器扩展**（页面直送，Chrome MV3）。
+三端一体：**Web 控制台**（UI，纯静态）+ **审查服务**（Agent，FastAPI）+ **浏览器扩展**（页面/截图直送，Chrome MV3）。
 
 一条命令启动，**无任何凭据也能完整运行**（内置规则引擎 + 本地 OCR）；配置 LLM 凭据后自动升级为 **LLM + RAG 法规知识库增强审查**。
 
@@ -261,7 +261,7 @@ bun UI/tests/image-review.test.js        # 前端控制器
 ```
 ├── Agent/           审查服务（FastAPI）：pipeline 流水线 / references 法规知识库 / tests
 ├── UI/              静态控制台（原生 HTML/JS + nginx）：pages / services / js / css / demo / img
-├── extension/       Chrome MV3 扩展：页面直送
+├── extension/       Chrome MV3 扩展：页面/截图直送
 ├── images/          品牌图标（icon-black / icon-white，README 与 UI 共用）
 ├── .traces/          工作留痕（每轮改动的程序修改 / 功能新增 / 验证记录）
 ├── docker-compose.yml

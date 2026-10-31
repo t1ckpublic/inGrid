@@ -8,7 +8,9 @@ from __future__ import annotations
 import base64
 import io
 import json
+import logging
 import math
+import re
 import time
 import warnings
 from typing import Any
@@ -19,12 +21,17 @@ from PIL import Image, ImageDraw, ImageOps
 
 from . import llm, ocr, rag, review, rules
 
+log = logging.getLogger("image_review")
+
 MAX_FILES = 8
 MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_REQUEST_BYTES = 34 * 1024 * 1024
 MAX_PIXELS = 20_000_000
 MODEL_TIMEOUT = 45.0
+# 推理型模型的 reasoning 与 content 共享 max_tokens 额度：给得太小会把 JSON 截断，
+# 解析必然失败、该步被标为未完成（与 llm.adjudicate/rewrite 同一处理，见 llm.py）。
+MODEL_MAX_TOKENS = 8192
 CATEGORIES = {
     "IP / Trademark", "Restricted claims", "Platform policy", "Misleading pricing",
     "Certification", "Import restrictions", "Sensitive content", "Labeling", "Sensitive words",
@@ -125,7 +132,7 @@ def _model_chat(messages: list[dict], settings: dict, section: str) -> str:
     # 只复用 HTTP 传输层；视觉审查绝不回退到文本模型。
     # 传入完整 settings + section，让模型池按该段落做多配置故障转移。
     kind = "vision" if section == "vision" else "text"
-    return llm.chat(messages, settings, timeout=MODEL_TIMEOUT, max_tokens=4096,
+    return llm.chat(messages, settings, timeout=MODEL_TIMEOUT, max_tokens=MODEL_MAX_TOKENS,
                     retries=0, kind=kind, source="image-review", section=section)
 
 
@@ -184,12 +191,30 @@ def _strict_json(raw: str) -> Any:
     return json.loads(raw, object_pairs_hook=_unique_object, parse_constant=reject_constant)
 
 
+_FENCE = re.compile(r"^```[A-Za-z0-9_+-]*[ \t]*\r?\n(?P<body>.*?)\r?\n?```\s*$", re.S)
+
+
+def _unwrap_json(raw: str) -> str:
+    """剥掉模型输出里常见的包装：```json 代码块、JSON 前后的说明文字。
+
+    只放宽「呈现」、不放松「语义」：抽出的子串仍交给 _strict_json（重复键、
+    NaN/Infinity 一律拒绝），字段校验一条不减；没有任何对象时原样返回，
+    由严格解析照常报错。
+    """
+    text = raw.strip()
+    fenced = _FENCE.match(text)
+    if fenced:
+        text = fenced.group("body").strip()
+    start, end = text.find("{"), text.rfind("}")
+    return text[start:end + 1] if 0 <= start < end else text
+
+
 def parse_issues(raw: str, image_id: str | None, product_id: str, source: str, make_id) -> list[dict]:
     """任何一条 issue 不合法就整体拒绝，绝不静默当作通过。"""
     if not isinstance(raw, str) or len(raw) > 32_000:
         raise InvalidModelOutput("Invalid response length")
     try:
-        obj = _strict_json(raw)
+        obj = _strict_json(_unwrap_json(raw))
     except (ValueError, TypeError) as exc:
         raise InvalidModelOutput("Invalid JSON") from exc
     if not isinstance(obj, dict) or set(obj) != {"issues"} or not isinstance(obj["issues"], list) or len(obj["issues"]) > 20:
@@ -255,6 +280,7 @@ def model_review(blob: bytes | None, image_id: str | None, product: dict, text: 
     state = {"imageId": image_id, "status": "not_configured", "message": f"{section} model not configured"}
     if not configured(settings, section):
         return [], state
+    raw = ""
     try:
         chunks = rag.retrieve((product.get("name", "") + " " + text)[:2000], k=5,
                             owner_id=settings.get("_ownerId"), kb_ids=settings.get("_kbIds"))
@@ -275,6 +301,11 @@ def model_review(blob: bytes | None, image_id: str | None, product: dict, text: 
         state.update(status="completed", message="Model review completed; human verification remains required")
         return findings, state
     except Exception as exc:
+        # 服务端留痕：模型输出不符合 JSON 契约时把原文（截断）记进 Agent 日志，
+        # 便于定位是截断、代码块包装还是字段越界；对外仍只回不暴露细节的提示。
+        if isinstance(exc, InvalidModelOutput):
+            log.warning("image review rejected model output (%s, %d chars): %.300s",
+                        exc, len(raw), raw)
         state.update(status="failed", message=safe_error(exc))
         return [], state
 

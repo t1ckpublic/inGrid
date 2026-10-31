@@ -286,9 +286,14 @@
         field(t('Name'), '<input class="input" id="pf-name" type="text" autocomplete="off" value="' + esc(p.name) + '">') +
         field(t('Provider'), '<select class="select" id="pf-provider">' + providers + '</select>') +
         field(t('Model'),
-          '<div class="flex items-center gap-2"><input class="input mono" id="pf-model" type="text" autocomplete="off" list="pf-models" value="' + esc(p.model) + '" placeholder="gpt-4o-mini">' +
-          '<button type="button" class="btn btn-secondary" id="pf-fetch">' + esc(t('Fetch models')) + '</button></div>' +
-          '<datalist id="pf-models"></datalist>', true) +
+          '<div class="flex items-center gap-2">' +
+            '<div class="model-combo">' +
+              '<input class="input mono" id="pf-model" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="pf-model-menu" value="' + esc(p.model) + '" placeholder="gpt-4o-mini">' +
+              '<button type="button" class="model-combo-toggle" id="pf-model-toggle" tabindex="-1" aria-expanded="false" aria-label="' + esc(t('Fetch models')) + '"><i class="ic ic-sm" data-lucide="chevron-down"></i></button>' +
+              '<div class="model-combo-menu hidden" id="pf-model-menu" role="listbox"></div>' +
+            '</div>' +
+            '<button type="button" class="btn btn-secondary" id="pf-fetch">' + esc(t('Fetch models')) + '</button>' +
+          '</div>', true) +
         field(t('Base URL'), '<input class="input mono" id="pf-base" type="text" autocomplete="off" value="' + esc(p.baseUrl) + '" placeholder="https://api.openai.com/v1">', true) +
         field(t('API Key'), '<input class="input mono" id="pf-key" type="password" autocomplete="off"' +
           (masked ? ' placeholder="' + esc(t('Saved — leave blank to keep it')) + '"' : ' placeholder="sk-..."') + '>' + keepHint, true) +
@@ -324,15 +329,70 @@
       };
     };
 
+    /* 模型下拉：自绘候选列表（原生 <datalist> 在弹窗里点不开） */
+    var modelInput = q('pf-model');
+    var menu = q('pf-model-menu');
+    var toggle = q('pf-model-toggle');
+    var fetched = [];
+
+    function setMenuOpen(open) {
+      menu.classList.toggle('hidden', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+      modelInput.setAttribute('aria-expanded', String(open));
+    }
+
+    function isMenuOpen() { return !menu.classList.contains('hidden'); }
+
+    function renderMenu() {
+      if (!fetched.length) {
+        menu.innerHTML = '<div class="model-combo-empty">先点「获取模型列表」再选择</div>';
+        return;
+      }
+      menu.innerHTML = fetched.map(function (m) {
+        return '<button type="button" class="model-combo-item" role="option" data-model="' + esc(m) + '"' +
+          (m === modelInput.value ? ' aria-selected="true"' : '') + '>' + esc(m) + '</button>';
+      }).join('');
+    }
+
+    toggle.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (isMenuOpen()) { setMenuOpen(false); return; }
+      renderMenu();
+      setMenuOpen(true);
+    });
+
+    modelInput.addEventListener('click', function () {
+      if (isMenuOpen()) return;
+      renderMenu();
+      setMenuOpen(true);
+    });
+
+    modelInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') setMenuOpen(false);
+    });
+
+    menu.addEventListener('click', function (e) {
+      var item = e.target.closest('[data-model]');
+      if (!item) return;
+      modelInput.value = item.getAttribute('data-model');
+      setMenuOpen(false);
+    });
+
+    /* 点击弹窗内其他位置收起候选（mask 覆盖整屏，弹窗外的点击会直接关闭弹窗） */
+    mask.addEventListener('click', function (e) {
+      if (!e.target.closest('.model-combo')) setMenuOpen(false);
+    });
+
     q('pf-fetch').addEventListener('click', function () {
       var btn = q('pf-fetch');
       btn.disabled = true;
       setResult(t('Loading…'));
       svc.listModels(kind, readCfg()).then(function (res) {
-        var models = (res && res.models) || [];
-        q('pf-models').innerHTML = models.map(function (m) { return '<option value="' + esc(m) + '"></option>'; }).join('');
+        fetched = ((res && res.models) || []).slice();
+        renderMenu();
         if (res && res.ok) {
-          setResult(models.length ? t('Model list fetched') + ' (' + models.length + ')' : t('No models returned by the provider'));
+          setResult(fetched.length ? t('Model list fetched') + ' (' + fetched.length + ')' : t('No models returned by the provider'));
+          if (fetched.length) setMenuOpen(true); // 拉取成功即展开，直接可点选
         } else {
           setResult('获取失败：' + ((res && res.message) || '未知错误'));
         }

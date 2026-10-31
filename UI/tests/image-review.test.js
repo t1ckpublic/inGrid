@@ -17,7 +17,7 @@ function element() {
   const classes = new Set();
   return {
     value: '', innerHTML: '', textContent: '', disabled: false, checked: false,
-    events: {},
+    events: {}, attrs: {},
     classList: {
       add(name) { classes.add(name); },
       remove(name) { classes.delete(name); },
@@ -27,6 +27,8 @@ function element() {
         if (enabled) classes.add(name); else classes.delete(name);
       }
     },
+    getAttribute(name) { return this.attrs[name] == null ? null : this.attrs[name]; },
+    setAttribute(name, value) { this.attrs[name] = String(value); },
     addEventListener(name, handler) { this.events[name] = handler; },
     querySelectorAll() { return []; },
     /* 弹窗用：按选择器惰性生成子元素，测试可 mask.querySelector('#pf-name') */
@@ -293,6 +295,17 @@ async function main() {
     // 添加配置：委托点击 [data-add] → 弹窗 → 保存
     h.get('content').events.click({ target: { closest: (sel) => (sel === '[data-add]' ? { getAttribute: () => 'llm' } : null) } });
     const mask = h.doc.created[h.doc.created.length - 1];
+
+    // 模型下拉：获取列表后自动展开，点选写回输入框（此前用原生 datalist，弹窗里点不开）
+    const menu = mask.querySelector('#pf-model-menu');
+    mask.querySelector('#pf-fetch').events.click();
+    await flush();
+    assert(!menu.classList.contains('hidden'));
+    assert(menu.innerHTML.includes('m1') && menu.innerHTML.includes('m2'));
+    menu.events.click({ target: { closest: (sel) => (sel === '[data-model]' ? { getAttribute: () => 'm2' } : null) } });
+    assert.equal(mask.querySelector('#pf-model').value, 'm2');
+    assert(menu.classList.contains('hidden'));
+
     mask.querySelector('#pf-name').value = 'Backup';
     mask.querySelector('#pf-model').value = 'm2';
     mask.querySelector('#pf-base').value = 'u2';
