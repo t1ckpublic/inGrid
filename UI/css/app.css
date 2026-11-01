@@ -301,10 +301,86 @@ html.dark .brand-logo-inverse { display: block; }
 .topbar-left { display: flex; align-items: center; flex-wrap: nowrap; gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
 .topbar-left .sidebar-toggle { flex: none; }
 
-/* 顶栏搜索：搜索审查记录（回车跳转 / 驱动报告页筛选）；无边框 */
+/* 顶栏全局搜索：检索任务/报告、知识库、规则，并可直接跳转页面；无边框 */
 .topbar-search { flex: 1 1 320px; max-width: 460px; min-width: 0; }
-.topbar-search .input { border-color: transparent; background: transparent; }
+.topbar-search .input { border-color: transparent; background: transparent; padding-right: calc(var(--spacing) * 12); }
 .topbar-search .input:focus { border-color: transparent; background: color-mix(in srgb, var(--muted) 46%, var(--background)); }
+.search-hint {
+  position: absolute;
+  right: calc(var(--spacing) * 2.4);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.search-hint kbd, .gsearch-foot kbd {
+  font: inherit;
+  font-size: 0.68rem;
+  line-height: 1.5;
+  padding: 0 0.3rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--muted) 46%, var(--background));
+  color: var(--color-text-muted);
+}
+
+/* 结果面板：跟随输入框宽度，超出滚动；键盘 / 鼠标均可选择 */
+.gsearch {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  max-height: min(70vh, 26rem);
+  overflow-y: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: calc(var(--radius) * 0.8);
+  background: var(--popover);
+  box-shadow: var(--shadow-lg);
+}
+.gsearch[hidden] { display: none; }
+.gsearch-group {
+  padding: var(--space-1) var(--space-3);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.gsearch-group:not(:first-child) { margin-top: var(--space-1); border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
+.gsearch-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: calc(var(--radius) * 0.55);
+  color: var(--foreground);
+  text-align: left;
+}
+.gsearch-item .ic { flex: none; color: var(--color-text-muted); }
+.gsearch-item.active { background: var(--muted); box-shadow: inset 2px 0 0 var(--primary); }
+.gsearch-main { display: grid; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.gsearch-title { font-size: 0.84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gsearch-sub { font-size: 0.72rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gsearch-tail { flex: none; }
+.gsearch mark { background: transparent; color: var(--primary); font-weight: 600; }
+.gsearch-empty { padding: var(--space-4) var(--space-3); color: var(--color-text-muted); font-size: 0.8rem; text-align: center; }
+.gsearch-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.7rem;
+  color: var(--color-text-muted);
+}
+.gsearch-foot .grow { flex: 1 1 auto; }
+.gsearch-foot span { margin: 0 var(--space-1); }
 
 /* 页面标题：位于顶栏下方、内容区首个元素。
    标题与右侧操作区（.page-head-actions，如仪表盘的「自定义布局」）同处第一行，
@@ -589,6 +665,8 @@ html.dark .brand-logo-inverse { display: block; }
 }
 .table tbody tr { transition: background-color 0.15s ease; }
 .table tbody tr:hover { background: color-mix(in srgb, var(--muted) 46%, var(--background)); }
+/* 从全局搜索跳转过来时的定位高亮（?rule=），几秒后自动淡出 */
+.table tbody tr.row-focus { background: color-mix(in srgb, var(--primary) 12%, transparent); }
 .table tbody tr:last-child td { border-bottom: 0; }
 .cell-main { display: grid; gap: 3px; min-width: 0; }
 .cell-title { font-weight: 500; color: var(--foreground); }
@@ -924,6 +1002,12 @@ a.link:hover { text-decoration: underline; }
 .inline-kv .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .hr { height: 1px; background: var(--color-border); border: 0; margin: var(--space-4) 0; }
+
+/* ---- Report detail：卡片与板块统一纵向间隔 ----
+   exact/search 报告用 <hr> 作分隔、统一扫描/图片报告直接用相邻卡片，
+   两者都改由父级 gap 提供间隔，横线本身不再撑开距离，避免“部分卡片贴在一起”。 */
+#report-view { display: grid; gap: var(--space-4); align-content: start; }
+#report-view > .hr { margin: 0; }
 .tiny { font-size: 0.72rem; color: var(--color-text-muted); }
 .flex { display: flex; }
 .flex-col { flex-direction: column; }

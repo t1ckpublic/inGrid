@@ -16,12 +16,18 @@
     return '<span class="badge badge-warning">' + esc(t('pending')) + '</span>';
   }
 
+  /* 顶栏全局搜索跳转过来时带上 ?kb=，优先选中该知识库 */
+  function wantedKb() {
+    try { return new URLSearchParams(window.location.search).get('kb') || ''; } catch (e) { return ''; }
+  }
+
   /* ---------------- 知识库列表 ---------------- */
   function loadKbs(keepSelection) {
     return api.get('/api/kb').then(function (kbs) {
       state.kbs = kbs || [];
       if (!keepSelection || !state.kbs.some(function (k) { return state.current && k.id === state.current.id; })) {
-        state.current = state.kbs[0] || null;
+        var wanted = wantedKb();
+        state.current = state.kbs.filter(function (k) { return k.id === wanted; })[0] || state.kbs[0] || null;
       }
       renderKbList();
       renderKbOptions();

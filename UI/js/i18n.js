@@ -66,7 +66,15 @@
     'Storage': '存储',
     'Provider': '服务商',
     'Cross-border Ecommerce': '跨境电商',
-    'Search review records': '搜索审查记录',
+    /* 顶栏全局搜索 */
+    'Search or jump to…': '搜索任务、报告，或跳转页面…',
+    'Jump to page': '快捷跳转',
+    'Projects & Reports': '项目与报告',
+    'No matches — press Enter to search reports': '无匹配结果 — 按 Enter 在报告中搜索',
+    'navigate': '选择',
+    'open': '打开',
+    'close': '关闭',
+    'results': '个结果',
     /* topbar */
     'Launch and monitor compliance scans': '发起并监控合规扫描',
     'Browse and manage scan reports': '浏览与管理扫描报告',

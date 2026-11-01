@@ -8,7 +8,7 @@
   var esc = ui.esc, byId = ui.byId;
   function t(k) { return window.CP.i18n ? window.CP.i18n.t(k) : k; }
 
-  var state = { rules: [], kbs: [] };
+  var state = { rules: [], kbs: [], focus: null };
 
   function dialog(html, wide) {
     var mask = document.createElement('div');
@@ -52,7 +52,7 @@
   function renderRules() {
     byId('rule-empty').hidden = state.rules.length > 0;
     byId('rule-body').innerHTML = state.rules.map(function (r) {
-      return '<tr>' +
+      return '<tr data-rule="' + esc(r.id) + '">' +
         '<td><label class="switch"><input type="checkbox" data-toggle="' + esc(r.id) + '"' + (r.enabled ? ' checked' : '') + '><span class="track"></span></label></td>' +
         '<td class="num">' + r.priority + '</td>' +
         '<td><div class="cell-title">' + esc(r.name) + '</div>' +
@@ -71,6 +71,20 @@
         '</div></td></tr>';
     }).join('');
     ui.refreshIcons();
+    focusDeepLink();
+  }
+
+  /* 顶栏全局搜索跳转过来时带上 ?rule=：定位并短暂高亮该规则 */
+  function focusDeepLink() {
+    if (!state.focus) return;
+    var id = state.focus;
+    state.focus = null;
+    var body = byId('rule-body');
+    var row = body && body.querySelector('[data-rule="' + id + '"]');
+    if (!row) return;
+    row.classList.add('row-focus');
+    if (row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+    setTimeout(function () { row.classList.remove('row-focus'); }, 2600);
   }
 
   function findRule(id) {
@@ -180,6 +194,7 @@
   /* ---------------- 事件 ---------------- */
   function init() {
     ui.setActiveNav('rules');
+    try { state.focus = new URLSearchParams(window.location.search).get('rule') || null; } catch (e) {}
     window.CP.auth.ensure().then(function () {
       api.get('/api/kb').then(function (kbs) { state.kbs = kbs || []; }).catch(function () {});
       loadRules();

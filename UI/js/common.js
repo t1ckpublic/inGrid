@@ -155,25 +155,321 @@
     if (window.lucide) lucide.createIcons();
   }
 
-  /* ---- 顶栏搜索（审查记录） ---- */
+  /* ---- 顶栏全局搜索 ----
+   * 统一检索：页面快捷跳转 / 项目与报告 / 知识库 / 规则。
+   * 键盘 ↑ ↓ 选择、Enter 打开、Esc 关闭；⌘/Ctrl + K（或 /）聚焦。
+   * 远程数据在首次打开面板时并行拉取并缓存，之后只做本地过滤，输入零延迟。
+   * 保留旧行为：页面内存在 #q（报告列表的筛选框）时，未选中结果按 Enter 仍驱动页内筛选。
+   */
+  var GSEARCH_LIMIT = 6;
+
+  /* 静态页面清单；keys 为额外的同义词（中英混合），便于「新建 / new / 知识库 / kb」都能命中 */
+  var GSEARCH_PAGES = [
+    { href: 'dashboard.html', icon: 'layout-dashboard', label: 'Dashboard', keys: 'overview chart home 总览 图表 首页' },
+    { href: 'search.html', icon: 'plus-circle', label: 'New Scan', keys: 'new launch exact search images unified 新建 发起 精确 搜索 图片 统一' },
+    { href: 'projects.html', icon: 'activity', label: 'Projects', keys: 'tasks running progress 项目 任务 进行中 进度' },
+    { href: 'reports.html', icon: 'file-text', label: 'Reports', keys: 'report list 报告 结果 列表' },
+    { href: 'review.html', icon: 'clipboard-check', label: 'Review Queue', keys: 'human review 复核 人工审核 队列' },
+    { href: 'kb.html', icon: 'book-open', label: 'KB', keys: 'knowledge base rag 知识库 法规 检索' },
+    { href: 'rules.html', icon: 'sliders-horizontal', label: 'LLM Rules', keys: 'rules prompt 规则 策略 提示词' },
+    { href: 'models.html', icon: 'cpu', label: 'Models', keys: 'llm vision ocr 大模型 视觉 语言' },
+    { href: 'settings.html', icon: 'settings', label: 'Settings', keys: 'preferences tokens 设置 偏好 令牌' },
+    { href: 'admin.html', icon: 'shield-check', label: 'Admin', navKey: 'admin', keys: 'users audit 管理后台 用户 审计' }
+  ];
+
+  var GSEARCH_STATUS = { running: 'Running', completed: 'Completed', stopped: 'Stopped', failed: 'Failed', pending: 'Pending' };
+  var GSEARCH_TYPE_ICON = { exact: 'link-2', search: 'search', images: 'images', unified: 'layers' };
+
+  function gsearchTerms(query) {
+    return String(query == null ? '' : query).toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  /* 多个关键词之间是「与」关系：必须全部命中 */
+  function gsearchHit(haystack, terms) {
+    if (!terms.length) return true;
+    var hay = String(haystack == null ? '' : haystack).toLowerCase();
+    for (var i = 0; i < terms.length; i++) {
+      if (hay.indexOf(terms[i]) === -1) return false;
+    }
+    return true;
+  }
+
+  /* 把命中的关键词包进 <mark>：先合并重叠区间再切分，避免产生嵌套标签 */
+  function gsearchMark(text, terms) {
+    var raw = String(text == null ? '' : text);
+    if (!terms.length) return esc(raw);
+    var lower = raw.toLowerCase();
+    var spans = [];
+    for (var i = 0; i < terms.length; i++) {
+      var from = 0, at;
+      while ((at = lower.indexOf(terms[i], from)) !== -1) {
+        spans.push([at, at + terms[i].length]);
+        from = at + terms[i].length;
+      }
+    }
+    if (!spans.length) return esc(raw);
+    spans.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    var merged = [spans[0]];
+    for (var j = 1; j < spans.length; j++) {
+      var last = merged[merged.length - 1];
+      if (spans[j][0] <= last[1]) last[1] = Math.max(last[1], spans[j][1]);
+      else merged.push(spans[j]);
+    }
+    var html = '', cursor = 0;
+    for (var k = 0; k < merged.length; k++) {
+      html += esc(raw.slice(cursor, merged[k][0])) +
+        '<mark>' + esc(raw.slice(merged[k][0], merged[k][1])) + '</mark>';
+      cursor = merged[k][1];
+    }
+    return html + esc(raw.slice(cursor));
+  }
+
+  function gsearchPageRows() {
+    var rows = [];
+    for (var i = 0; i < GSEARCH_PAGES.length; i++) {
+      var page = GSEARCH_PAGES[i];
+      /* 管理后台入口仅管理员可见，未登录或非管理员时不参与搜索 */
+      if (page.navKey) {
+        var nav = document.querySelector('.nav-link[data-nav-key="' + page.navKey + '"]');
+        if (!nav || nav.hidden) continue;
+      }
+      rows.push({
+        group: 'jump', icon: page.icon, title: t(page.label),
+        text: page.label + ' ' + t(page.label) + ' ' + page.keys,
+        href: page.href
+      });
+    }
+    return rows;
+  }
+
+  /* 项目与报告同源（后端 /api/reports 与 /api/scans 返回同一份记录），只取一次避免重复条目 */
+  function gsearchRecordRows(list) {
+    return (list || []).map(function (r) {
+      var typeLabel = r.type === 'images' ? '商品图片' : r.type === 'unified' ? '统一扫描'
+        : r.type === 'exact' ? t('Exact') : t('Search');
+      var sub = [typeLabel, r.platform, GSEARCH_STATUS[r.status] ? t(GSEARCH_STATUS[r.status]) : r.status,
+        r.findingCount ? r.findingCount + ' ' + t('Findings') : '', r.id].filter(Boolean).join(' \u00b7 ');
+      return {
+        group: 'records', icon: GSEARCH_TYPE_ICON[r.type] || 'search',
+        title: r.productName || r.keyword || r.target || r.id, sub: sub,
+        text: [r.id, r.target, r.productName, r.keyword, r.platform, r.status, r.type, typeLabel].join(' '),
+        href: 'report-detail.html?id=' + encodeURIComponent(r.id)
+      };
+    });
+  }
+
+  function gsearchKbRows(list) {
+    return (list || []).map(function (kb) {
+      return {
+        group: 'kb', icon: 'book-open', title: kb.name,
+        sub: (kb.scope === 'public' ? t('public') : t('personal')) + ' \u00b7 ' + kb.docCount + ' ' + t('documents'),
+        text: [kb.id, kb.name, kb.description, kb.scope].join(' '),
+        href: 'kb.html?kb=' + encodeURIComponent(kb.id)
+      };
+    });
+  }
+
+  function gsearchRuleRows(list) {
+    return (list || []).map(function (rule) {
+      return {
+        group: 'rules', icon: 'sliders-horizontal', title: rule.name,
+        sub: 'P' + rule.priority + (rule.description ? ' \u00b7 ' + rule.description : ''),
+        text: [rule.id, rule.name, rule.description, rule.promptHint].join(' '),
+        href: 'rules.html?rule=' + encodeURIComponent(rule.id)
+      };
+    });
+  }
+
   function initGlobalSearch() {
     var input = document.getElementById('global-search');
-    if (!input) return;
+    var host = input && input.parentNode;
+    if (!host) return;
+
+    /* 输入框右侧的快捷键提示（窄屏空间不足时由 CSS 交由 overflow 处理） */
+    var hint = document.createElement('span');
+    hint.className = 'search-hint';
+    hint.setAttribute('aria-hidden', 'true');
+    hint.innerHTML = '<kbd>/</kbd>';
+    host.appendChild(hint);
+
+    var panel = document.createElement('div');
+    panel.className = 'gsearch';
+    panel.id = 'global-search-panel';
+    panel.setAttribute('role', 'listbox');
+    panel.hidden = true;
+    host.appendChild(panel);
+
+    var remote = null;   /* 远程结果缓存，首次打开面板时加载 */
+    var loading = false;
+    var items = [];
+    var active = -1;
+
     var q = '';
     try { q = new URLSearchParams(window.location.search).get('q') || ''; } catch (e) {}
     if (q) input.value = q;
-    input.addEventListener('keydown', function (event) {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
+
+    function loadRemote() {
+      if (remote || loading) return;
+      loading = true;
+      var jobs = [];
+      if (window.CP.reportService) {
+        jobs.push(window.CP.reportService.getReports()
+          .then(gsearchRecordRows).catch(function () { return []; }));
+      }
+      if (window.CP.api) {
+        jobs.push(window.CP.api.get('/api/kb').then(gsearchKbRows).catch(function () { return []; }));
+        jobs.push(window.CP.api.get('/api/rules').then(gsearchRuleRows).catch(function () { return []; }));
+      }
+      Promise.all(jobs).then(function (groups) {
+        remote = [];
+        for (var i = 0; i < groups.length; i++) remote = remote.concat(groups[i]);
+        loading = false;
+        if (!panel.hidden) render();
+      }).catch(function () { loading = false; });
+    }
+
+    function highlightActive() {
+      var nodes = panel.querySelectorAll('.gsearch-item');
+      for (var i = 0; i < nodes.length; i++) {
+        var on = Number(nodes[i].getAttribute('data-index')) === active;
+        nodes[i].classList.toggle('active', on);
+        nodes[i].setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+      var node = nodes[active];
+      if (node && node.scrollIntoView) {
+        try { node.scrollIntoView({ block: 'nearest' }); } catch (e) { node.scrollIntoView(); }
+      }
+    }
+
+    function render() {
+      var terms = gsearchTerms(input.value);
+      var pool = gsearchPageRows().concat(remote || []);
+      var buckets = { jump: [], records: [], kb: [], rules: [] };
+      for (var i = 0; i < pool.length; i++) {
+        var row = pool[i];
+        if (!gsearchHit(row.text, terms)) continue;
+        if (buckets[row.group].length >= GSEARCH_LIMIT) continue;
+        buckets[row.group].push(row);
+      }
+      var order = ['jump', 'records', 'kb', 'rules'];
+      var titles = { jump: t('Jump to page'), records: t('Projects & Reports'), kb: t('Knowledge bases'), rules: t('Rules') };
+      items = [];
+      var html = '';
+      for (var g = 0; g < order.length; g++) {
+        var rows = buckets[order[g]];
+        if (!rows.length) continue;
+        html += '<div class="gsearch-group">' + esc(titles[order[g]]) + '</div>';
+        for (var r = 0; r < rows.length; r++) {
+          var index = items.length;
+          items.push(rows[r]);
+          html += '<button type="button" class="gsearch-item" role="option" aria-selected="false" data-index="' + index + '">' +
+            '<i class="ic ic-sm" data-lucide="' + esc(rows[r].icon) + '"></i>' +
+            '<span class="gsearch-main"><span class="gsearch-title">' + gsearchMark(rows[r].title, terms) + '</span>' +
+            (rows[r].sub ? '<span class="gsearch-sub">' + gsearchMark(rows[r].sub, terms) + '</span>' : '') +
+            '</span></button>';
+        }
+      }
+      if (!items.length) {
+        html += '<div class="gsearch-empty">' + esc(t('No matches — press Enter to search reports')) + '</div>';
+      }
+      html += '<div class="gsearch-foot"><kbd>\u2191</kbd><kbd>\u2193</kbd><span>' + esc(t('navigate')) +
+        '</span><kbd>Enter</kbd><span>' + esc(t('open')) + '</span><kbd>Esc</kbd><span>' + esc(t('close')) +
+        '</span><span class="grow"></span>' + items.length + ' ' + esc(t('results')) + '</div>';
+      panel.innerHTML = html;
+      refreshIcons();
+      highlightActive();
+    }
+
+    function openPanel() {
+      if (!panel.hidden) { render(); return; }
+      panel.hidden = false;
+      loadRemote();
+      render();
+    }
+
+    function closePanel() {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      active = -1;
+    }
+
+    function openItem(row) {
+      if (!row) return;
+      closePanel();
+      window.location.href = row.href;
+    }
+
+    /* 未选中结果时的 Enter：报告列表页驱动页内筛选，其它页跳到报告列表并带上关键词 */
+    function runFallback() {
       var value = input.value.trim();
       var local = document.getElementById('q');
-      /* 报告页：直接驱动页内筛选，不刷新 */
       if (local) {
+        closePanel();
         local.value = value;
         local.dispatchEvent(new Event('input', { bubbles: true }));
         return;
       }
       window.location.href = 'reports.html' + (value ? '?q=' + encodeURIComponent(value) : '');
+    }
+
+    input.addEventListener('input', function () { active = -1; openPanel(); });
+    input.addEventListener('focus', function () { openPanel(); });
+    input.addEventListener('blur', function () { setTimeout(closePanel, 0); });
+
+    input.addEventListener('keydown', function (event) {
+      var key = event.key;
+      if (key === 'ArrowDown' || key === 'ArrowUp') {
+        if (panel.hidden) openPanel();
+        if (!items.length) return;
+        event.preventDefault();
+        var step = key === 'ArrowDown' ? 1 : -1;
+        active = active < 0 ? (step > 0 ? 0 : items.length - 1) : (active + step + items.length) % items.length;
+        highlightActive();
+        return;
+      }
+      if (key === 'Enter') {
+        event.preventDefault();
+        if (!panel.hidden && active >= 0 && items[active]) { openItem(items[active]); return; }
+        runFallback();
+        return;
+      }
+      if (key === 'Escape') { closePanel(); input.blur(); }
+    });
+
+    /* mousedown 而非 click：blur 会先于 click 触发并关闭面板，导致点击落空 */
+    panel.addEventListener('mousedown', function (event) {
+      var btn = event.target.closest && event.target.closest('[data-index]');
+      if (!btn) return;
+      event.preventDefault();
+      openItem(items[Number(btn.getAttribute('data-index'))]);
+    });
+    panel.addEventListener('mousemove', function (event) {
+      var btn = event.target.closest && event.target.closest('[data-index]');
+      if (!btn) return;
+      var index = Number(btn.getAttribute('data-index'));
+      if (index !== active) { active = index; highlightActive(); }
+    });
+
+    document.addEventListener('click', function (event) {
+      if (!host.contains(event.target)) closePanel();
+    });
+
+    document.addEventListener('keydown', function (event) {
+      var key = String(event.key || '').toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && key === 'k') {
+        event.preventDefault();
+        input.focus();
+        openPanel();
+        return;
+      }
+      if (key === 'escape' && !panel.hidden) { closePanel(); return; }
+      if (key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      var target = event.target || {};
+      var tag = String(target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable) return;
+      event.preventDefault();
+      input.focus();
+      openPanel();
     });
   }
 

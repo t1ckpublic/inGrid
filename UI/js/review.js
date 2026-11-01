@@ -174,9 +174,9 @@
       '<div class="field"><label class="label">' + esc(t('Labels')) + ' <span class="tag-input-hint">' + esc(t('comma separated')) + '</span></label>' +
       '<input class="input rv-labels" value="' + esc((review ? review.labels : []).join(', ')) + '"></div>' +
       '<div class="field"><label class="label">' + esc(t('Review conclusion')) + '</label>' +
-      '<textarea class="input rv-conclusion" rows="2">' + esc(review ? review.conclusion : '') + '</textarea></div>' +
+      '<textarea class="input rv-conclusion" rows="4">' + esc(review ? review.conclusion : '') + '</textarea></div>' +
       '<div class="field"><label class="label">' + esc(t('Note')) + '</label>' +
-      '<textarea class="input rv-note" rows="2">' + esc(review ? review.note : '') + '</textarea></div>' +
+      '<textarea class="input rv-note" rows="4">' + esc(review ? review.note : '') + '</textarea></div>' +
       '<div class="row-actions">' +
       '<button type="button" class="btn btn-ghost rv-cancel">' + esc(t('Cancel')) + '</button>' +
       '<button type="button" class="btn btn-primary rv-save">' + esc(t('Save review')) + '</button></div>';

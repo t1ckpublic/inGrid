@@ -64,6 +64,13 @@
       .review-filters { display: flex; gap: 0.5rem; flex-wrap: nowrap; align-items: center; min-width: 0; }
       .review-filters select { max-width: 11rem; min-width: 0; }
       .tag-input-hint { font-size: 0.72rem; color: var(--color-text-muted); }
+      /* 复核编辑器：字段/输入框组之间留出间距，避免标题与输入框贴在一起 */
+      .review-editor { display: grid; gap: var(--space-4); }
+      /* 作者样式的 display 会盖过 UA 的 [hidden]{display:none}，需显式兜住隐藏态 */
+      .review-editor[hidden] { display: none; }
+      .review-editor > .hr { margin: 0; }
+      .review-editor .field { gap: var(--space-3); }
+      .review-editor textarea { min-height: 5.5rem; padding: var(--space-3); resize: vertical; line-height: 1.6; }
     </style>
 </head>
 <body class="min-h-screen font-sans antialiased">
@@ -94,7 +101,7 @@
           <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Collapse sidebar"><i class="ic" data-lucide="panel-left"></i></button>
           <div class="search-input topbar-search">
             <span class="lead"><i class="ic" data-lucide="search"></i></span>
-            <input class="input" id="global-search" type="search" autocomplete="off" placeholder="Search review records" data-i18n-ph="Search review records">
+            <input class="input" id="global-search" type="search" autocomplete="off" placeholder="Search or jump to…" data-i18n-ph="Search or jump to…">
           </div>
         </div>
         <div class="topbar-actions"></div>
