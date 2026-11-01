@@ -1,7 +1,8 @@
 /* inGrid 扩展 — content script。
  * 在商品页左侧注入悬浮按钮组（Shadow DOM 隔离样式，避免被宿主页面 CSS 污染）：
- *   上：页面直送 —— 收集当前页 HTML，经 background 送回后端 /api/scans/page；
- *   下：截图直送 —— 滚动整页截图，经 background 拼接切片后送回 /api/scans/images（图片审查）。
+ *   直送 —— 收集当前页 HTML，并（配置了视觉模型时）滚动整页截图，一次性提交到统一扫描入口；
+ *          后端按用户已配置的模型决定实际扫描方式（页面源码 / 页面源码+截图 / 内置规则匹配）；
+ *   终止 —— 送审进行中可提前收尾，按当前已截取/已加载的内容提交。
  */
 (function () {
   'use strict';
@@ -46,14 +47,10 @@
     return 'Amazon';
   }
 
-  var PAGE_HTML =
+  var SEND_HTML =
     '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>' +
-    '<span class="lbl">页面直送</span>';
-  var SHOT_HTML =
-    '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>' +
-    '<span class="lbl">截图直送</span>';
+    '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg>' +
+    '<span class="lbl">直送</span>';
   var STOP_HTML =
     '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
     '<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>' +
@@ -96,14 +93,12 @@
     '.toast.err { background: #3a1520; color: #ffb3c0; }' +
     '</style>' +
     '<div class="wrap">' +
-    '  <button class="btn act-page" type="button" title="页面直送：把当前页面源码送回 inGrid 审查" aria-label="页面直送">' + PAGE_HTML + '</button>' +
-    '  <button class="btn act-shot" type="button" title="截图直送：滚动截屏，按图片审查" aria-label="截图直送">' + SHOT_HTML + '</button>' +
+    '  <button class="btn act-send" type="button" title="直送：把当前页面送回 inGrid 审查（按你配置的模型自动选择页面源码 / 截图审查）" aria-label="直送">' + SEND_HTML + '</button>' +
     '  <button class="btn act-stop" type="button" title="终止：停止滚动加载，按当前已截取的内容提交" aria-label="终止">' + STOP_HTML + '</button>' +
     '</div>' +
     '<div class="toast" role="status"></div>';
 
-  var btnPage = shadow.querySelector('.act-page');
-  var btnShot = shadow.querySelector('.act-shot');
+  var btnSend = shadow.querySelector('.act-send');
   var btnStop = shadow.querySelector('.act-stop');
   var toast = shadow.querySelector('.toast');
   var busy = false;
@@ -123,15 +118,13 @@
   function setBusy(on, activeBtn) {
     busy = on;
     cancelled = false; // 新一轮开始，清掉上一轮的终止意图
-    btnPage.disabled = on;
-    btnShot.disabled = on;
+    btnSend.disabled = on;
     btnStop.classList.toggle('on', on);
     btnStop.disabled = false;
     if (on) {
       if (activeBtn) activeBtn.innerHTML = '<span class="spin"></span>';
     } else {
-      btnPage.innerHTML = PAGE_HTML;
-      btnShot.innerHTML = SHOT_HTML;
+      btnSend.innerHTML = SEND_HTML;
     }
   }
 
@@ -182,32 +175,13 @@
     return Math.max(doc.scrollHeight, document.body ? document.body.scrollHeight : 0);
   }
 
-  function captureAndSend() {
-    var html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-    chrome.runtime.sendMessage(
-      { type: 'scan-page', url: location.href, html: html },
-      function (resp) {
-        setBusy(false);
-        if (chrome.runtime.lastError) {
-          showToast('发送失败：' + chrome.runtime.lastError.message, true);
-          return;
-        }
-        if (resp && resp.ok) {
-          showToast('已提交扫描 <b>' + resp.taskId + '</b><br>' +
-            '<a href="' + resp.reportUrl + '" target="_blank" rel="noopener">查看审查进度 →</a>');
-        } else {
-          showToast('发送失败：' + ((resp && resp.error) || '未知错误') +
-            '<br>请确认后端已启动（默认 localhost:18271）', true);
-        }
-      }
-    );
-  }
-
-  /* 截图直送：先滚动整页触发懒加载，再把视口尺寸/整页高度交给 background 规划并截屏。
-   * cutoff > 0 表示用户中途终止：只截到该高度，底部还没滚到的推荐商品不再纳入。 */
-  function captureShotAndSend() {
+  /* 统一送审：先滚动整页触发懒加载，再把页面源码 + 视口/整页尺寸交给 background。
+   * background 依据后端当前用户的模型配置决定是否截图，最终只发一个 unified 请求。
+   * cutoff > 0 表示用户中途终止：只按该高度截取，底部还没滚到的推荐商品不再纳入。 */
+  function captureUnifiedAndSend() {
     var originY = window.scrollY || window.pageYOffset || 0;
     autoScrollThenCapture(function (cutoff) {
+      var html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
       var metrics = {
         viewportWidth: window.innerWidth,
         viewportHeight: window.innerHeight,
@@ -216,40 +190,39 @@
         dpr: window.devicePixelRatio || 1
       };
       var meta = { url: location.href, title: document.title || '', platform: detectPlatform(location.hostname) };
-      chrome.runtime.sendMessage({ type: 'capture-shot', metrics: metrics, meta: meta }, function (resp) {
-        window.scrollTo(0, originY);
-        var stopped = cancelled; // setBusy(false) 会清掉标记，先存下来用于文案
-        setBusy(false);
-        if (chrome.runtime.lastError) {
-          showToast('截图发送失败：' + chrome.runtime.lastError.message, true);
-          return;
+      chrome.runtime.sendMessage(
+        { type: 'scan-unified', url: location.href, html: html, metrics: metrics, meta: meta },
+        function (resp) {
+          window.scrollTo(0, originY);
+          var stopped = cancelled; // setBusy(false) 会清掉标记，先存下来用于文案
+          setBusy(false);
+          if (chrome.runtime.lastError) {
+            showToast('发送失败：' + chrome.runtime.lastError.message, true);
+            return;
+          }
+          if (resp && resp.ok) {
+            var modeLabel = resp.mode === 'vision' ? '页面源码 + 截图审查'
+              : resp.mode === 'llm' ? '页面源码审查'
+                : '内置规则匹配';
+            showToast('已提交扫描 <b>' + resp.taskId + '</b>（' + modeLabel + '）' +
+              (resp.truncated
+                ? '<br>' + (stopped ? '已按终止位置截取，未包含下方内容' : '页面过长，已截取前一段')
+                : '') +
+              '<br><a href="' + resp.reportUrl + '" target="_blank" rel="noopener">查看审查进度 →</a>');
+          } else {
+            showToast('发送失败：' + ((resp && resp.error) || '未知错误') +
+              '<br>请确认后端已启动（默认 localhost:18271）', true);
+          }
         }
-        if (resp && resp.ok) {
-          showToast('已提交截图审查 <b>' + resp.taskId + '</b>' +
-            (resp.truncated
-              ? '<br>' + (stopped ? '已按终止位置截取，未包含下方内容' : '页面过长，已截取前一段')
-              : '') +
-            '<br><a href="' + resp.reportUrl + '" target="_blank" rel="noopener">查看审查进度 →</a>');
-        } else {
-          showToast('截图发送失败：' + ((resp && resp.error) || '未知错误') +
-            '<br>请确认后端已启动（默认 localhost:18271）', true);
-        }
-      });
+      );
     });
   }
 
-  btnPage.addEventListener('click', function () {
+  btnSend.addEventListener('click', function () {
     if (busy) return;
-    setBusy(true, btnPage);
+    setBusy(true, btnSend);
     showToast('<span class="spin"></span>滚动加载…', false, true);
-    autoScrollThenCapture(function () { captureAndSend(); });
-  });
-
-  btnShot.addEventListener('click', function () {
-    if (busy) return;
-    setBusy(true, btnShot);
-    showToast('<span class="spin"></span>滚动加载…', false, true);
-    captureShotAndSend();
+    captureUnifiedAndSend();
   });
 
   /* 终止：停止滚动加载。滚动加载阶段就地收尾（按当前可见底部截取）；

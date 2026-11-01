@@ -1,8 +1,7 @@
 /* inGrid 扩展 — background service worker。
- * 两种直送模式：
- *   1) 页面直送：接收 content script 的页面源码，POST 到后端 /api/scans/page；
- *   2) 截图直送：滚动截取整页 → OffscreenCanvas 拼接长图 → 纵向切片 → POST 到
- *      /api/scans/images，后端走与手动上传图片相同的图片审查流水线。
+ * 统一直送：接收 content script 的页面源码（+ 视口尺寸），先问后端当前用户配置的模型，
+ *   有视觉模型 → 滚动截取整页切片，与页面源码一起 POST /api/scans/unified；
+ *   只有语言模型 / 无模型 → 只发页面源码，后端按配置走页面源码审查或内置规则匹配。
  * 后端地址与 API Token 在扩展 popup 中配置（chrome.storage.sync）。
  * 多用户版本：送审任务按 Bearer Token 归属到对应用户；未配置令牌会得到 401。
  */
@@ -12,7 +11,7 @@ const DEFAULT_BACKEND = "http://localhost:18271";
 
 /* 用户点了「终止」的标签页。captureSlices 每截一屏检查一次：命中就停在当前位置，
  * 已截好的切片照常提交（无限滚动页越往下越是推荐商品，没有审查价值）。
- * 每次「截图直送」开始时会清掉本标签页的标记，避免上一轮的终止误伤这一轮。 */
+ * 每次送审开始时会清掉本标签页的标记，避免上一轮的终止误伤这一轮。 */
 const abortedTabs = new Set();
 
 async function config() {
@@ -23,16 +22,10 @@ async function config() {
   };
 }
 
-/* ---------------- 页面直送 ---------------- */
-
-async function sendPageScan(msg, base, token) {
-  const resp = await fetch(base + "/api/scans/page", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": "Bearer " + token,
-    },
-    body: JSON.stringify({ url: msg.url, html: msg.html }),
+/* 当前用户配置的模型决定扫描方式（vision / llm / rules），由后端判定。 */
+async function fetchScanMode(base, token) {
+  const resp = await fetch(base + "/api/scans/mode", {
+    headers: { "Authorization": "Bearer " + token },
   });
   if (!resp.ok) {
     if (resp.status === 401) throw new Error("Token 无效或已撤销，请重新配置");
@@ -42,7 +35,7 @@ async function sendPageScan(msg, base, token) {
   return resp.json();
 }
 
-/* ---------------- 截图直送 ---------------- */
+/* ---------------- 统一直送 ---------------- */
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -152,29 +145,39 @@ async function captureSlices(tab, metrics) {
   return { plan: plan, slices: slices, stopped: stopped };
 }
 
-async function sendImageScan(tab, msg, base, token) {
-  const { plan, slices, stopped } = await captureSlices(tab, msg.metrics);
+async function sendUnifiedScan(tab, msg, base, token) {
+  const mode = await fetchScanMode(base, token);
   const meta = msg.meta || {};
   const form = new FormData();
-  slices.forEach((blob, i) => form.append("files", blob, "shot-" + (i + 1) + ".jpg"));
+  form.append("url", String(msg.url || meta.url || ""));
+  form.append("html", String(msg.html || ""));
   form.append("productName", String(meta.title || "").slice(0, 200));
   form.append("brand", "");
   form.append("description", String(meta.url || "").slice(0, 10000));
   form.append("platform", String(meta.platform || "Amazon").slice(0, 80));
 
-  const resp = await fetch(base + "/api/scans/images", {
+  // 只有配置了视觉模型才截图：否则截图既耗时又不会被执行，纯属浪费。
+  let truncated = false;
+  if (mode.screenshots && tab && msg.metrics) {
+    const { plan, slices, stopped } = await captureSlices(tab, msg.metrics);
+    slices.forEach((blob, i) => form.append("files", blob, "shot-" + (i + 1) + ".jpg"));
+    truncated = !!(plan.truncated || stopped);
+  }
+
+  const resp = await fetch(base + "/api/scans/unified", {
     method: "POST",
     headers: { "Authorization": "Bearer " + token }, // 不设 Content-Type，交给浏览器生成 boundary
     body: form,
   });
   if (!resp.ok) {
     if (resp.status === 401) throw new Error("Token 无效或已撤销，请重新配置");
-    if (resp.status === 413) throw new Error("截图体积超出后端限制，请缩短页面后重试");
+    if (resp.status === 413) throw new Error("提交体积超出后端限制，请缩短页面后重试");
     const detail = await resp.text().catch(() => "");
     throw new Error("HTTP " + resp.status + (detail ? " · " + detail.slice(0, 120) : ""));
   }
   const task = await resp.json();
-  task.__truncated = plan.truncated || stopped;
+  task.__truncated = truncated;
+  task.__mode = mode.mode;
   return task;
 }
 
@@ -186,7 +189,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender.tab) abortedTabs.add(sender.tab.id);
     return false;
   }
-  if (!msg || (msg.type !== "scan-page" && msg.type !== "capture-shot")) return false;
+  if (!msg || msg.type !== "scan-unified") return false;
   const tab = sender.tab;
   (async () => {
     try {
@@ -196,15 +199,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!token) {
         throw new Error("未配置 API Token — 点击扩展图标，在弹窗中粘贴控制台生成的 Token");
       }
-      if (msg.type === "capture-shot" && !tab) {
-        throw new Error("无法定位当前标签页，请刷新页面后重试");
-      }
-      const task = msg.type === "capture-shot"
-        ? await sendImageScan(tab, msg, base, token)
-        : await sendPageScan(msg, base, token);
+      const task = await sendUnifiedScan(tab, msg, base, token);
       sendResponse({
         ok: true,
         taskId: task.id,
+        mode: task.__mode,
         truncated: !!task.__truncated,
         reportUrl: base + "/pages/report-detail.html?id=" + encodeURIComponent(task.id),
       });

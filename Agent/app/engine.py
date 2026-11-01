@@ -1,4 +1,4 @@
-"""后台扫描引擎：exact / search 两种流水线，支持 stop / resume 与并发控制。"""
+"""后台扫描引擎：exact / search / images / unified 流水线，支持 stop / resume 与并发控制。"""
 from __future__ import annotations
 
 import threading
@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from . import db
-from .pipeline import demo, discover, fetch, image_review, llm_rules, ocr, review, rewrite
+from .pipeline import demo, discover, fetch, image_review, llm, llm_rules, ocr, review, rewrite, synthesis
 
 EXACT_STAGES = [
     "URL validation", "Page discovery", "Product identification", "Product information extraction",
@@ -605,6 +605,315 @@ def _run_images(task_id: str, stop: threading.Event) -> None:
         checkpoint()
 
 
+# ---------------------------------------------------------------- 统一扫描
+
+UNIFIED_PAGE_STAGES = [
+    "URL validation", "Page discovery", "Product identification", "Product information extraction",
+    "Image extraction", "OCR processing", "Page content analysis",
+]
+UNIFIED_SHOT_STAGES = ["Screenshot OCR processing", "Screenshot text analysis", "Screenshot visual analysis"]
+UNIFIED_TAIL_STAGES = ["Cross-source deduplication", "AI synthesis", "Report generation"]
+
+
+def _unified_stage_names(vision: bool) -> list[str]:
+    return UNIFIED_PAGE_STAGES + (UNIFIED_SHOT_STAGES if vision else []) + UNIFIED_TAIL_STAGES
+
+
+def scan_mode(settings: dict) -> str:
+    """按用户已配置的模型决定扫描方式：vision（含截图审查）/ llm（等价页面直送）/ rules（纯文字匹配）。"""
+    if image_review.configured(settings, "vision"):
+        return "vision"
+    if llm.llm_configured(settings):
+        return "llm"
+    return "rules"
+
+
+def create_unified(target: str, html: str | None = None, blobs: list[bytes] | None = None,
+                   product_name: str = "", brand: str = "", description: str = "",
+                   platform: str = "", owner_id: str | None = None, settings: dict | None = None) -> dict:
+    """统一扫描：页面源码审查（始终执行）+ 截图审查（配置了视觉模型时）。
+
+    两条通道的发现合并为同一个任务，去重后由模型做一次综合总结。
+    """
+    import shutil
+    from .config import IMAGES_DIR
+
+    now = db.now_ms()
+    platform = (platform or "").strip() or fetch.platform_name_for(target) or "Amazon"
+    task_settings = settings if settings is not None else db.get_settings(owner_id)
+    mode = scan_mode(task_settings)
+    # 只有配置了视觉模型才做截图审查；其余模式即使收到截图也不消费，避免重复计费与误报。
+    shots = list(blobs or []) if mode == "vision" else []
+
+    stages = _unified_stage_names(mode == "vision")
+    page = {
+        "id": db.uid("PROD"), "url": target, "name": target, "platform": platform,
+        "status": "pending", "progress": 0, "stage": UNIFIED_PAGE_STAGES[0],
+        "riskLevel": "none", "findingIds": [], "findingCount": 0,
+        "data": {}, "ocr": [], "channel": "page", "label": "页面源码审查",
+    }
+    shot = None
+    if mode == "vision":
+        shot = {
+            "id": db.uid("PROD"), "url": "", "name": product_name or "截图审查",
+            "platform": platform, "status": "pending", "progress": 0, "stage": "Pending",
+            "riskLevel": "none", "findingIds": [], "findingCount": 0,
+            "ocr": [], "vision": [], "textReview": [], "channel": "screenshot", "label": "截图审查",
+            "data": {"name": product_name, "brand": brand, "description": description,
+                     "bullets": [], "images": len(shots), "imageFiles": []},
+        }
+    products = [page] + ([shot] if shot else [])
+    task = {
+        "id": db.uid("SCAN"), "type": "unified", "source": "extension", "status": "running",
+        "ownerId": owner_id, "createdAt": now, "startedAt": now, "finishedAt": None,
+        "target": target, "platform": platform, "keyword": None, "mode": mode,
+        "currentStage": stages[0], "progress": 0,
+        "stages": [{"name": n, "status": "pending", "startedAt": None, "finishedAt": None} for n in stages],
+        "products": [p["id"] for p in products], "findings": [],
+        "scannedProducts": 0, "pendingProducts": len(products), "failedProducts": 0,
+        "completedProducts": 0, "findingsCount": 0,
+        "coverage": None, "synthesis": None, "duplicatesRemoved": 0,
+    }
+    # 与图片任务同一把生命周期锁：任务一旦可被发现，停止/恢复/删除就必须看到它
+    with _image_lifecycle_lock:
+        try:
+            if html:
+                _pending_html[task["id"]] = html
+            if shot and shots:
+                shot["data"]["imageFiles"] = [ocr.save_image(shot["id"], i, blob) for i, blob in enumerate(shots)]
+            llm_rules.attach_to_task(task, task_settings, {
+                "platform": platform, "target": target, "productName": product_name,
+                "brand": brand, "description": description,
+            })
+            _task_settings[task["id"]] = task_settings
+            db.save_record(task, products, [])
+            _launch(task["id"], _run_unified)
+        except Exception:
+            if shot:
+                shutil.rmtree(IMAGES_DIR / shot["id"], ignore_errors=True)
+            db.delete_record(task["id"])
+            raise
+    return task
+
+
+def _unified_coverage(settings: dict, mode: str, page: dict, shot: dict | None,
+                      finished: bool, extra_warnings: list[str]) -> dict:
+    """合并两条通道的检测覆盖声明；任一侧不完整则整体不完整。"""
+    page_cov = review.coverage_statement(settings, bool(page.get("ocr")))
+    checked = list(page_cov.get("checked") or [])
+    gaps = list(page_cov.get("not_checked") or [])
+    warnings_list = list(extra_warnings)
+    complete = bool(finished)
+    if mode == "vision" and shot is not None:
+        shot_cov = image_review.coverage(shot, rules_done=True, finished=finished)
+        for item in shot_cov.get("checked") or []:
+            if item not in checked:
+                checked.append(item)
+        for item in shot_cov.get("not_checked") or []:
+            if item not in gaps:
+                gaps.append(item)
+        warnings_list.extend(shot_cov.get("warnings") or [])
+        complete = complete and bool(shot_cov.get("complete"))
+        if not shot.get("data", {}).get("imageFiles"):
+            warnings_list.append("配置了视觉模型但未收到截图，截图审查未执行")
+    return {
+        "path": "统一扫描：" + ("页面源码审查 + 截图审查" if mode == "vision" else "页面源码审查"),
+        "checked": checked, "not_checked": gaps, "complete": complete, "warnings": warnings_list,
+    }
+
+
+def _run_unified(task_id: str, stop: threading.Event) -> None:
+    from .config import IMAGES_DIR
+
+    rec = db.get_record(task_id)
+    if not rec or not rec["productList"]:
+        return
+    task = rec["task"]
+    products = rec["productList"]
+    page = next((p for p in products if p.get("channel") == "page"), products[0])
+    shot = next((p for p in products if p.get("channel") == "screenshot"), None)
+    settings = _settings_for(task_id, task)
+    mode = task.get("mode") or scan_mode(settings)
+    stage_names = [s["name"] for s in (task.get("stages") or [])]
+
+    # 幂等重置：恢复/重跑时不残留上一次的发现与产物
+    db.clear_findings(task_id)
+    task.update(findings=[], findingsCount=0, error=None, synthesis=None, duplicatesRemoved=0,
+                completedProducts=0, pendingProducts=len(products), failedProducts=0, scannedProducts=0)
+    task["stages"] = [{"name": n, "status": "pending", "startedAt": None, "finishedAt": None} for n in stage_names]
+    for p in products:
+        p.update(findingIds=[], findingCount=0, riskLevel="none", status="pending", progress=0)
+    page["ocr"] = []
+    if shot is not None:
+        shot.update(ocr=[], vision=[], textReview=[])
+
+    page_findings: list[dict] = []
+    shot_findings: list[dict] = []
+    merged: list[dict] = []
+    warnings_list: list[str] = []
+    finished = False
+
+    def checkpoint() -> bool:
+        task["coverage"] = _unified_coverage(settings, mode, page, shot, finished,
+                                             warnings_list + (["任务未完成，检测覆盖尚不完整"] if not finished else []))
+        # 各通道自己的覆盖声明落库：UI 与 HTML 报告按「两部分并列」分别展示
+        page["coverage"] = review.coverage_statement(settings, bool(page.get("ocr")))
+        if shot is not None:
+            shot["coverage"] = image_review.coverage(shot, rules_done=True, finished=finished)
+        return db.save_unified_progress(task, products, merged, stop)
+
+    def abort() -> None:
+        task.update(status="stopped", finishedAt=db.now_ms(), currentStage=None)
+        for s in task["stages"]:
+            if s["status"] == "running":
+                s["status"] = "pending"
+        for p in products:
+            if p["status"] == "scanning":
+                p["status"] = "pending"
+        checkpoint()
+
+    if not checkpoint():
+        return
+    try:
+        for i, name in enumerate(stage_names):
+            if _stopped(stop):
+                abort()
+                return
+            _set_stage(task, i, "running")
+            page["stage"] = name if name in UNIFIED_PAGE_STAGES else page["stage"]
+            page["progress"] = min(96, task["progress"])
+            db.save_task(task)
+            db.save_product(task_id, page)
+
+            if name == "URL validation":
+                page["url"] = fetch.validate_url(task["target"])
+                page["name"] = page["url"]
+            elif name == "Page discovery":
+                supplied = _pending_html.pop(task_id, None)
+                rec["_html"] = supplied if supplied else fetch.fetch_page(
+                    page["url"], timeout=settings["scanner"]["timeout"] / 1000)
+            elif name == "Product identification":
+                extracted = fetch.extract_product(rec.get("_html", ""), page["url"])
+                if not extracted["name"] or extracted["name"] == "Unknown product":
+                    raise fetch.FetchError("Page does not look like a product page")
+                rec["_extracted"] = extracted
+            elif name == "Product information extraction":
+                page["data"] = rec["_extracted"]
+                page["name"] = rec["_extracted"]["name"]
+            elif name == "Image extraction":
+                rec["_images"] = []
+                rec["_imageFiles"] = []
+                for url in rec["_extracted"].pop("imageUrls", [])[:12]:
+                    blob = fetch.download_image(url)
+                    if blob and ocr.is_image_bytes(blob) and ocr.passes_ocr_prefilter(blob):
+                        fname = ocr.save_image(page["id"], len(rec["_images"]), blob)
+                        rec["_images"].append(blob)
+                        rec["_imageFiles"].append(fname)
+                page["data"]["images"] = len(rec["_images"])
+                page["data"]["imageFiles"] = rec["_imageFiles"]
+            elif name == "OCR processing":
+                page["ocr"] = [
+                    r for idx, blob in enumerate(rec.get("_images", []))
+                    if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}", settings)) and r["text"]
+                ]
+            elif name == "Page content analysis":
+                page_findings = review.review_product(page, task.get("platform") or "Amazon", settings,
+                                                      lambda: db.uid("FND"))
+                page["rewrite"] = rewrite.build_rewrite(page["data"], page_findings,
+                                                        task.get("platform") or "Amazon", settings)
+                merged = list(page_findings)
+                db.add_findings(task_id, merged)
+            elif name == "Screenshot OCR processing":
+                for index, filename in enumerate(shot["data"]["imageFiles"]):
+                    if _stopped(stop):
+                        abort()
+                        return
+                    blob = (IMAGES_DIR / shot["id"] / filename).read_bytes()
+                    shot["ocr"].append(image_review.run_ocr(blob, f"IMG-{index + 1}", settings))
+                    merged = page_findings + shot_findings
+                    if not checkpoint():
+                        return
+            elif name == "Screenshot text analysis":
+                shot_findings = image_review.rule_review(shot, task["platform"] or "Amazon", lambda: db.uid("FND"))
+                for index, result in enumerate(shot["ocr"]):
+                    if _stopped(stop):
+                        abort()
+                        return
+                    if result["status"] != "completed":
+                        state = {"imageId": result["imageId"], "status": "failed", "message": "OCR text unavailable"}
+                        extra = []
+                    elif not result["text"].strip():
+                        state = {"imageId": result["imageId"], "status": "not_needed", "message": "No OCR text detected"}
+                        extra = []
+                    else:
+                        extra, state = image_review.model_review(None, result["imageId"], shot, result["text"],
+                                                                 task["platform"], settings, "llm", lambda: db.uid("FND"))
+                    shot["textReview"].append(state)
+                    shot_findings = image_review.dedupe(shot_findings + extra)
+                    merged = page_findings + shot_findings
+                    if not checkpoint():
+                        return
+                if shot["data"].get("name") or shot["data"].get("description"):
+                    extra, state = image_review.model_review(None, None, shot, "", task["platform"],
+                                                             settings, "llm", lambda: db.uid("FND"))
+                    shot["textReview"].append(state)
+                    shot_findings = image_review.dedupe(shot_findings + extra)
+            elif name == "Screenshot visual analysis":
+                for index, filename in enumerate(shot["data"]["imageFiles"]):
+                    if _stopped(stop):
+                        abort()
+                        return
+                    blob = (IMAGES_DIR / shot["id"] / filename).read_bytes()
+                    text = shot["ocr"][index]["text"] if index < len(shot["ocr"]) else ""
+                    extra, state = image_review.model_review(blob, f"IMG-{index + 1}", shot, text,
+                                                             task["platform"], settings, "vision", lambda: db.uid("FND"))
+                    shot["vision"].append(state)
+                    shot_findings = image_review.dedupe(shot_findings + extra)
+                    merged = page_findings + shot_findings
+                    if not checkpoint():
+                        return
+            elif name == "Cross-source deduplication":
+                merged, removed = synthesis.dedupe(page_findings + shot_findings)
+                task["duplicatesRemoved"] = removed
+                db.clear_findings(task_id)
+                db.add_findings(task_id, merged)
+            elif name == "AI synthesis":
+                task["synthesis"] = synthesis.summarize(task, products, merged, settings)
+                if task["synthesis"].get("status") == "failed":
+                    warnings_list.append(task["synthesis"].get("message") or "AI 综合总结不可用")
+            elif name == "Report generation":
+                pass  # HTML 报告在 GET /api/reports/{id}/html 按需渲染
+
+            _set_stage(task, i, "completed")
+            if not checkpoint():
+                return
+            if _pause(stop):
+                abort()
+                return
+
+        finished = True
+        task.update(status="completed", finishedAt=db.now_ms(), progress=100, currentStage=None,
+                    completedProducts=len(products), pendingProducts=0, scannedProducts=len(products))
+        for p in products:
+            p.update(status="completed", progress=100, stage="Complete",
+                     findingIds=[f["id"] for f in merged if f.get("productId") == p["id"]],
+                     findingCount=len([f for f in merged if f.get("productId") == p["id"]]),
+                     riskLevel=review.risk_of([f for f in merged if f.get("productId") == p["id"]]))
+        task["findings"] = [f["id"] for f in merged]
+        task["findingsCount"] = len(merged)
+        checkpoint()
+    except Exception:  # noqa: BLE001 — 任务失败要可见，且不得据此判定通过
+        task.update(status="failed", finishedAt=db.now_ms(), error="Unified scan failed; review incomplete",
+                    failedProducts=1, pendingProducts=0)
+        for s in task["stages"]:
+            if s["status"] == "running":
+                s["status"] = "failed"
+        for p in products:
+            if p["status"] == "scanning":
+                p["status"] = "failed"
+        checkpoint()
+
+
 # ---------------------------------------------------------------- 生命周期
 
 def _launch(task_id: str, runner) -> None:
@@ -722,12 +1031,12 @@ def resume(task_id: str, settings: dict | None = None) -> dict | None:
         _task_settings[task_id] = settings
     task["status"] = "running"
     task["finishedAt"] = None
-    if task["type"] == "exact":
+    if task["type"] in ("exact", "unified"):
         for s in task["stages"] or []:
             if s["status"] == "failed":
                 s["status"] = "pending"
         db.save_task(task)
-        _launch(task_id, _run_exact)
+        _launch(task_id, _run_exact if task["type"] == "exact" else _run_unified)
     else:
         db.save_task(task)
         _launch(task_id, _run_search)

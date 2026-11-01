@@ -1,5 +1,5 @@
 /* inGrid — New scan page controller.
- * 新建扫描已重构为浏览器扩展「页面直送 / 截图直送」：本页负责扩展安装检测与下载指引。
+ * 新建扫描已重构为浏览器扩展「商品页直送」：本页负责扩展安装检测与下载指引。
  * 扩展送达的扫描在 Projects 页跟踪；本页保留 running-tasks banner 与 Quick Review。
  */
 (function () {

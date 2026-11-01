@@ -110,6 +110,41 @@ function imageDetail() {
   };
 }
 
+/* 统一扫描：页面源码审查（始终）+ 截图审查（仅配了视觉模型时）合并为一个任务 */
+function unifiedDetail(mode) {
+  const page = {
+    id: 'PAGE1', channel: 'page', label: '页面源码审查', name: 'Apple Watch SE 3 保护壳',
+    url: 'https://www.amazon.com/dp/B0X', platform: 'Amazon', status: 'completed', riskLevel: 'medium',
+    data: { name: 'Apple Watch SE 3 保护壳' }, ocr: [],
+    coverage: { path: '页面源码审查', checked: ['内置规则库'], not_checked: ['商标数据库'] }
+  };
+  const shot = {
+    id: 'SHOT1', channel: 'screenshot', label: '截图审查', name: '截图审查',
+    status: 'completed', riskLevel: 'high', data: { name: '截图审查', imageFiles: ['IMG-1.jpg'] },
+    ocr: [], vision: [],
+    coverage: { path: '截图审查', checked: ['OCR'], not_checked: ['独立视觉'], complete: false }
+  };
+  const vision = mode === 'vision';
+  return {
+    task: {
+      type: 'unified', status: 'completed', target: 'https://www.amazon.com/dp/B0X',
+      platform: 'Amazon', mode: mode,
+      coverage: vision
+        ? { path: '统一扫描：页面源码审查 + 截图审查', complete: true, checked: [], not_checked: [], warnings: [] }
+        : { path: '统一扫描：页面源码审查', complete: true, checked: [], not_checked: [], warnings: [] },
+      synthesis: vision
+        ? { status: 'completed', summary: '总体风险可控', keyIssues: ['标题含未授权品牌词'], actions: ['删除品牌词后重新上架'], model: 'llm' }
+        : { status: 'not_configured', summary: '', keyIssues: [], actions: [], model: '', message: '未配置模型' },
+      duplicatesRemoved: vision ? 2 : 0
+    },
+    products: vision ? [page, shot] : [page],
+    findings: vision ? [
+      { id: 'F1', productId: 'PAGE1', source: 'product_title', category: 'Sensitive words', match: 'Apple', severity: 'Medium', title: '敏感词命中：Apple', recommendation: '核实授权' },
+      { id: 'F2', productId: 'SHOT1', source: 'vision', imageId: 'IMG-1', category: 'IP', severity: 'High', title: '截图可见品牌标识', recommendation: '人工核实', evidence: 'Logo' }
+    ] : []
+  };
+}
+
 function uploadHarness() {
   const h = harness();
   const revoked = [];
@@ -211,6 +246,47 @@ async function main() {
     for (const text of ['配置的审查流程已完成', 'Logo concern', 'Verify license', '来源图片', 'IMG-1', '未识别到可读文字']) assert(html.includes(text), text);
     assert(!html.includes('PASS'));
   });
+
+  await test('unified vision report puts AI synthesis on top with both parts side by side', async () => {
+    const html = await renderReport(unifiedDetail('vision'));
+    for (const text of ['AI 综合总结', '总体风险结论', '总体风险可控', '标题含未授权品牌词', '删除品牌词后重新上架', '总结模型：llm', '跨来源去重', '移除重复条目 2 条',
+      '统一扫描覆盖声明', '统一扫描：页面源码审查 + 截图审查', '页面源码审查', '截图审查', '敏感词命中：Apple', '截图可见品牌标识']) {
+      assert(html.includes(text), text);
+    }
+    // 综合总结必须排在最前，两部分结果随后
+    assert(html.indexOf('AI 综合总结') < html.indexOf('页面源码审查'));
+    assert(html.indexOf('AI 综合总结') < html.indexOf('截图审查'));
+  });
+
+  await test('unified without models is text matching only: no screenshot part, no AI summary', async () => {
+    const html = await renderReport(unifiedDetail('rules'));
+    assert(html.includes('统一扫描：页面源码审查'));
+    assert(html.includes('未配置语言模型或视觉模型'));
+    assert(html.includes('页面源码审查'));
+    assert(html.includes('本次未执行截图审查'));
+    assert(!html.includes('截图画面风险'));
+    assert(!html.includes('跨来源去重'));
+  });
+
+  await test('unified incomplete coverage cannot appear as PASS', async () => {
+    const detail = unifiedDetail('vision');
+    detail.task.coverage.complete = false;
+    const html = await renderReport(detail);
+    assert(html.includes('审查不完整'));
+    assert(!html.includes('PASS'));
+  });
+
+  for (const [controller, key, method] of [['reports', 'reportService', 'getReports'], ['projects', 'scanService', 'getTasks']]) {
+    await test(controller + ' unified rows show 统一扫描 badge and incomplete warning', async () => {
+      const h = harness();
+      h.window.CP[key] = { [method]: async () => [
+        { id: 'U', type: 'unified', target: 'https://shop/item', productName: '合作款手机壳', status: 'completed', coverage: { complete: false } }
+      ] };
+      runController(h, controller); await flush();
+      assert(h.get('table').innerHTML.includes('统一扫描'));
+      assert(h.get('table').innerHTML.includes('审查不完整'));
+    });
+  }
 
   await test('preview enables submit and removal revokes object URLs', async () => {
     const h = uploadHarness(); await h.select([jpeg()]);

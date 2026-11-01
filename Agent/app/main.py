@@ -65,12 +65,6 @@ class SearchScanIn(BaseModel):
     keyword: str
 
 
-class PageScanIn(BaseModel):
-    """浏览器扩展直供：当前页的 URL 与完整 HTML 源码。"""
-    url: str
-    html: str
-
-
 class ReviewIn(BaseModel):
     text: str
     platform: str | None = None
@@ -1537,19 +1531,64 @@ async def create_image_scan(
         raise HTTPException(status_code=500, detail="Unable to create image scan") from exc
 
 
-@app.post("/api/scans/page", status_code=201)
-def create_page_scan(body: PageScanIn, request: Request, user: dict = UserDep,
-                     _csrf: None = Depends(auth.require_csrf)) -> dict:
-    """浏览器扩展提交当前页源码，走 exact 流水线（跳过后端抓取，绕过登录/反爬）。"""
-    if not body.url or not body.url.strip():
+@app.get("/api/scans/mode")
+def scan_mode(user: dict = UserDep) -> dict:
+    """当前用户配置的模型决定扫描方式：vision（页面源码审查 + 截图审查）/ llm / rules。"""
+    settings = db.get_settings(user["id"])
+    mode = engine.scan_mode(settings)
+    return {
+        "mode": mode,
+        "vision": mode == "vision",
+        "llm": llm.llm_configured(settings),
+        "screenshots": mode == "vision",
+    }
+
+
+@app.post("/api/scans/unified", status_code=201)
+async def create_unified_scan(
+    request: Request,
+    url: str = Form(""),
+    html: str = Form(""),
+    productName: str = Form(""),
+    brand: str = Form(""),
+    description: str = Form(""),
+    platform: str = Form(""),
+    files: list[UploadFile] | None = File(None),
+    user: dict = UserDep,
+    _csrf: None = Depends(auth.require_csrf),
+) -> dict:
+    """浏览器扩展直供的统一扫描入口。
+
+    页面源码审查（始终执行）与截图审查（配置了视觉模型时）合并为同一个任务：
+    配置了视觉模型 → 两条通道都跑，结果去重后由模型综合总结；只配语言模型 → 等价页面直送；
+    没有模型 → 内置规则库文字匹配。具体走哪条由后端按配置决定，扩展只发一个请求。
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    url = (url or "").strip()
+    if not url:
         raise HTTPException(status_code=422, detail="url is required")
-    if not body.html or not body.html.strip():
+    if not html or not html.strip():
         raise HTTPException(status_code=422, detail="html is required")
-    if len(body.html.encode("utf-8", "ignore")) > _MAX_PAGE_HTML:
+    if len(html.encode("utf-8", "ignore")) > _MAX_PAGE_HTML:
         raise HTTPException(status_code=413, detail="html too large (>8MB)")
-    auth.audit(user, "scan.create", target=body.url.strip()[:120], detail={"type": "page"}, request=request)
-    return engine.create_exact(body.url.strip(), html=body.html, source="extension",
-                               owner_id=user["id"], settings=db.get_settings(user["id"]))
+    for value, limit, field in ((productName, 200, "productName"), (brand, 200, "brand"),
+                                (description, 10_000, "description"), (platform, 80, "platform")):
+        if len(value) > limit:
+            raise HTTPException(status_code=422, detail=f"{field} is too long")
+    uploads = [f for f in (files or []) if f is not None]
+    blobs = await run_in_threadpool(_validate_image_uploads, uploads) if uploads else []
+    auth.audit(user, "scan.create", target=url[:120],
+               detail={"type": "unified", "screenshots": len(blobs)}, request=request)
+    try:
+        return await run_in_threadpool(
+            engine.create_unified, url, html, blobs, productName.strip(), brand.strip(),
+            description.strip(), platform.strip(), user["id"], db.get_settings(user["id"]),
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Unable to create unified scan") from exc
 
 
 @app.get("/api/scans")

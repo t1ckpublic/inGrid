@@ -334,6 +334,70 @@ def render_coverage(coverage: dict[str, Any]) -> str:
     </section>"""
 
 
+def render_synthesis(synthesis: dict[str, Any], removed: int = 0) -> str:
+    """统一扫描的 AI 综合总结（置顶）。未配置或失败时如实说明，不静默省略。"""
+    if not synthesis:
+        return ""
+    status = synthesis.get("status")
+    if status == "completed":
+        body = [f'<p>{esc(synthesis.get("summary"))}</p>']
+        issues = as_list(synthesis.get("keyIssues"))
+        actions = as_list(synthesis.get("actions"))
+        if issues:
+            body.append('<h3>关键问题</h3><ul>' + "".join(f"<li>{esc(x)}</li>" for x in issues) + '</ul>')
+        if actions:
+            body.append('<h3>整改行动</h3><ul>' + "".join(f"<li>{esc(x)}</li>" for x in actions) + '</ul>')
+        model = synthesis.get("model")
+        model_html = f'<p class="coverage-cost">总结模型：{esc(model)}</p>' if model else ""
+    elif status == "not_configured":
+        body = ['<p>未配置语言模型或视觉模型，本次仅使用内置规则库进行文字匹配，没有 AI 综合总结。</p>']
+        model_html = ""
+    else:
+        body = [
+            f'<p>{esc(synthesis.get("message") or "AI 综合总结不可用")}</p>',
+            '<p>下方「页面源码审查」与「截图审查」两部分结果仍然有效，请人工阅读。</p>',
+        ]
+        model_html = ""
+    removed_html = f'<p class="coverage-cost">跨来源去重：合并同一问题后移除重复条目 {esc(removed)} 条。</p>' if removed else ""
+    return f"""
+    <section class="section synthesis">
+      <h2>AI 综合总结</h2>
+      {''.join(body)}
+      {removed_html}
+      {model_html}
+    </section>"""
+
+
+def render_sections(sections: list[dict[str, Any]], base_dir: Path) -> str:
+    """统一扫描的两部分并列结果：各自列出发现、覆盖声明与证据。"""
+    if not sections:
+        return ""
+    blocks = []
+    for section in sections:
+        label = esc(section.get("label"))
+        name = section.get("name") or ""
+        findings = as_list(section.get("findings"))
+        coverage = section.get("coverage") or {}
+        rows = "".join(
+            f'<li><strong>{severity_label(f.get("severity"))} · {esc(f.get("title"))}</strong>：'
+            f'{esc(f.get("description"))}<br>依据：{esc(f.get("regulation"))}；'
+            f'来源：{esc(f.get("source"))}；整改：{esc(f.get("recommendation"))}</li>'
+            for f in findings
+        ) or "<li>本部分未记录风险；不代表已核实授权或法律合规。</li>"
+        cov_html = ""
+        if coverage:
+            checked = "、".join(esc(x) for x in as_list(coverage.get("checked"))) or "未注明"
+            not_checked = "、".join(esc(x) for x in as_list(coverage.get("not_checked"))) or "未注明"
+            cov_html = f'<p><strong>已核验：</strong>{checked}</p><p><strong>未覆盖：</strong>{not_checked}</p>'
+        evidence = render_uploaded_image_evidence(as_list(section.get("image_evidence")), base_dir)
+        heading = f'<h3>{label}</h3>' + (f'<p class="meta">{esc(name)}</p>' if name else "")
+        blocks.append(
+            f'<article class="section part">{heading}'
+            f'<p><strong>发现 {len(findings)} 项</strong></p>{cov_html}<ul>{rows}</ul>{evidence}</article>'
+        )
+    return '<section class="section"><h2>分部分审查结果</h2><div class="two-col">' + "".join(blocks) + '</div></section>'
+
+
 def render_sources(sources: list[dict[str, Any]]) -> str:
     if not sources:
         return ""
@@ -464,6 +528,9 @@ def render_html(data: dict[str, Any], base_dir: Path) -> str:
     .coverage-cost {{ margin-top: 12px; font-size: 13px; color: var(--muted); }}
     .coverage-caveat {{ margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--high); background: rgba(200,40,40,.06); font-size: 13px; }}
     .coverage-missing {{ border: 2px solid var(--high); }}
+    .synthesis {{ border-left: 4px solid var(--info); background: #fbfcff; }}
+    .synthesis h3 {{ margin-top: 12px; color: #344054; }}
+    .part {{ background: #fbfcfe; border-color: #e2e8f0; }}
     .footer {{ margin-top: 18px; color: var(--muted); font-size: 12px; text-align: center; }}
     @media (max-width: 860px) {{
       .page {{ width: min(100% - 24px, 1180px); margin-top: 16px; }}
@@ -497,12 +564,15 @@ def render_html(data: dict[str, Any], base_dir: Path) -> str:
       </aside>
     </section>
 
+    {render_synthesis(data.get("synthesis", {}), data.get("duplicatesRemoved", 0) or 0)}
+
     <section class="grid" aria-label="风险统计">
       {render_metrics(data.get("risk_counts", {}))}
     </section>
 
     {render_image_audit(data.get("image", {}), base_dir)}
     {render_uploaded_image_evidence(as_list(data.get("image_evidence")), base_dir)}
+    {render_sections(as_list(data.get("sections")), base_dir)}
 
     <section class="section">
       <h2>风险明细</h2>

@@ -274,6 +274,20 @@ def save_image_progress(task: dict, product: dict, findings: list[dict], stop=No
         return True
 
 
+def save_unified_progress(task: dict, products: list[dict], findings: list[dict], stop=None) -> bool:
+    """统一扫描任务的原子检查点（多商品、多来源 findings）。
+
+    与 save_image_progress 同一守卫语义：任务被删除或不再 running、或已收到停止信号时
+    绝不再写回，避免远端调用收尾时复活已删任务。
+    """
+    with _lock:
+        row = _conn.execute("SELECT data FROM tasks WHERE id = ?", (task["id"],)).fetchone()
+        if not row or _load(row["data"]).get("status") != "running" or (stop is not None and stop.is_set()):
+            return False
+        save_record(task, products, findings)
+        return True
+
+
 def stop_image_task(task_id: str, event=None) -> dict | None:
     with _lock:
         if event is not None:

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "inGrid · 页面/截图直送",
-  "version": "1.2.3",
-  "description": "在商品页点击左侧悬浮按钮：页面直送送回页面源码，截图直送滚动截屏送图片审查。",
+  "name": "inGrid · 商品页直送",
+  "version": "1.3.0",
+  "description": "在商品页点击左侧悬浮按钮送审，具体扫描方式按当前已配置的模型自动决定（页面源码 / 页面源码+截图 / 内置规则匹配）。",
   "permissions": [
     "storage"
   ],

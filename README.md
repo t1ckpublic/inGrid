@@ -30,7 +30,7 @@
 
 **OCR（识别商品图 / 单据文字）+ LLM/RAG（多语种合规审查、敏感词识别、自动生成审查报告）** 的全栈 Docker 应用。
 
-三端一体：**Web 控制台**（UI，纯静态）+ **审查服务**（Agent，FastAPI）+ **浏览器扩展**（页面/截图直送，Chrome MV3）。
+三端一体：**Web 控制台**（UI，纯静态）+ **审查服务**（Agent，FastAPI）+ **浏览器扩展**（商品页直送，Chrome MV3）。
 
 一条命令启动，**无任何凭据也能完整运行**（内置规则引擎 + 本地 OCR）；配置 LLM 凭据后自动升级为 **LLM + RAG 法规知识库增强审查**。
 
@@ -134,7 +134,7 @@ print('password reset for user:', u['username'])
 ┌────────┴─────────────────────────┐        │  ├─ pipeline.image_review  商品图审查
 │  extension/ (Chrome MV3)         │  POST  │  ├─ pipeline.review 审查编排(规则→LLM)
 │  ├─ content.js  悬浮按钮+页面源码 │ ─────► │  ├─ pipeline.report HTML 可视化报告
-│  ├─ background.js 送 /api/scans/page      │  ├─ references/   法规知识库(RAG)
+│  ├─ background.js 送 /api/scans/unified   │  ├─ references/   法规知识库(RAG)
 │  └─ marker.js   控制台安装标记    │        │  └─ SQLite（卷 agent-data 持久化）
 └──────────────────────────────────┘        └──────────────────────────────────────┘
 ```
@@ -151,7 +151,7 @@ print('password reset for user:', u['username'])
 |------|------|
 | **Exact Scan** | 粘贴商品 URL → 8 阶段流水线：URL 校验 → 页面发现 → 商品识别 → 信息抽取 → **图片提取** → OCR → 合规分析 → 报告生成。真实抓取页面、解析 JSON-LD/OG、下载图片、OCR 识别图中文字、规则 + LLM 审查 |
 | **Search Scan** | 平台 + 关键词 → 平台搜索页 / DuckDuckGo 站内搜索真实发现商品页 → 并发分析（并发数可在 Settings 调）。搜索不可达时自动降级到内置 demo 目录（任务标注 `demoFallback`），流水线其余环节照常真实执行 |
-| **Page Scan（扩展）** | 商品页点击左侧「合规审查」悬浮按钮 → 当前页源码直送 `/api/scans/page` → 走与 URL 扫描相同的流水线（跳过后端抓取），适用于登录后 / 反爬页面 |
+| **统一扫描（扩展）** | 商品页点击左侧「直送」悬浮按钮 → 当前页源码直送 `/api/scans/unified`，采用哪种方式由后端按**已配置的模型**自动决定：配了视觉模型 → 页面源码审查 + 整页截图审查并行、跨来源去重 + AI 综合总结；只配语言模型 → 走与 URL 扫描相同的流水线（跳过后端抓取）；未配置模型 → 仅内置规则库文字匹配。适用于登录后 / 反爬页面 |
 | **商品图片审查** | 「New」页文本直审下方上传同一商品 1–8 张图片（JPEG/PNG/WebP，单张 ≤ 8 MiB、合计 ≤ 32 MiB）→ 5 阶段：图片加载 → OCR → 文字合规分析 → 视觉画面分析 → 报告生成。视觉模型独立配置，未配置时本地 OCR + 规则照常产出，但报告如实标记「审查不完整」，**不得判定通过** |
 | **文本直审（Quick Review）** | 粘贴任意语种文案，立即返回敏感词 / 合规扫描结果与整体评级 |
 | **报告** | 任务级报告含严重度统计、逐条 findings（定位原文 + 法规依据 + 整改建议 + 合规重写）；一键下载 **HTML 可视化报告**（原图热点框高亮违规文字区域 + 检测覆盖声明） |
@@ -214,7 +214,8 @@ print('password reset for user:', u['username'])
 POST /api/scans/exact        { target }                                 创建精确扫描
 POST /api/scans/search       { platform, keyword }                      创建搜索扫描
 POST /api/scans/images       multipart(files, productName, brand, …)     上传商品图片并创建任务
-POST /api/scans/page         { url, html }                              页面直送（扩展）
+POST /api/scans/unified      multipart(url, html, files?, …)             统一扫描（扩展直送，按已配模型自动选路）
+GET  /api/scans/mode                                                    当前账号的扫描方式（扩展据此决定是否截图）
 GET  /api/scans | /api/scans/{id} | /api/scans/{id}/status              任务列表 / 详情 / 轮询
 POST /api/scans/{id}/stop | /resume                                     停止 / 恢复
 DELETE /api/scans/{id} | /api/reports/{id}                              删除任务 / 报告
@@ -261,7 +262,7 @@ bun UI/tests/image-review.test.js        # 前端控制器
 ```
 ├── Agent/           审查服务（FastAPI）：pipeline 流水线 / references 法规知识库 / tests
 ├── UI/              静态控制台（原生 HTML/JS + nginx）：pages / services / js / css / demo / img
-├── extension/       Chrome MV3 扩展：页面/截图直送
+├── extension/       Chrome MV3 扩展：商品页直送（统一扫描）
 ├── images/          品牌图标（icon-black / icon-white，README 与 UI 共用）
 ├── .traces/          工作留痕（每轮改动的程序修改 / 功能新增 / 验证记录）
 ├── docker-compose.yml
