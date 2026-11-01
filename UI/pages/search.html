@@ -102,13 +102,13 @@
             <div class="stack">
               <span class="meta">Browser Extension</span>
               <span class="section-title">浏览器扩展 · 商品页直送</span>
-              <span class="subtitle">部分平台需登录且有反爬保护，后端无法直接抓取。安装扩展后，在商品页点击左侧「直送」按钮送审；扩展会先问后端当前配置的模型，配了视觉模型就连同整页截图一起扫描，只有语言模型则只送页面源码，未配置模型则走内置规则匹配。</span>
+              <span class="subtitle">部分平台需登录且有反爬保护，后端无法直接抓取。安装扩展后，在商品页点击左侧「直送」按钮，扩展先自动滚动整页触发懒加载，再把页面源码直送后端；后端从页面源码提取商品图片，按当前配置的模型审查（配了视觉模型 → 图片视觉审查 + OCR 图片文字送语言模型；只有语言模型 → OCR 图片文字送语言模型；未配置模型 → 内置规则匹配）。</span>
             </div>
             <span class="badge badge-sevinfo" id="ext-status">检测中…</span>
           </div>
           <hr class="hr">
           <div id="ext-installed" class="stack hidden">
-            <div class="evidence">扩展已安装（v<span id="ext-version"></span>）。打开任意商品详情页，点击页面左侧的「直送」按钮送审，扫描方式按当前已配置的模型自动决定（页面源码+截图 / 页面源码 / 内置规则匹配）；送审中可点「终止」按当前已加载内容提前提交（避免底部无限加载的推荐商品）；进度在「项目」页跟踪。</div>
+            <div class="evidence">扩展已安装（v<span id="ext-version"></span>）。打开任意商品详情页，点击页面左侧的「直送」按钮送审：扩展先滚动加载整页再直送页面源码，后端按当前已配置的模型自动决定审查方式（页面图片视觉+文字双重审查 / 页面图片文字审查 / 内置规则匹配）；滚动加载中可点「终止」按当前已加载内容提前提交（避免底部无限加载的推荐商品）；进度在「项目」页跟踪。</div>
             <div>
               <a class="btn btn-secondary btn-sm" href="/extension.zip" download><i class="ic" data-lucide="download"></i> 重新下载扩展</a>
             </div>

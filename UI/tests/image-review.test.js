@@ -110,37 +110,37 @@ function imageDetail() {
   };
 }
 
-/* 统一扫描：页面源码审查（始终）+ 截图审查（仅配了视觉模型时）合并为一个任务 */
+/* 统一扫描：页面源码直送（始终）+ 页面图片审查（视觉模型 → 画面+OCR文字双重；语言模型 → OCR文字；无模型 → 仅规则） */
 function unifiedDetail(mode) {
+  const vision = mode === 'vision';
+  const llm = mode === 'llm' || vision;
   const page = {
     id: 'PAGE1', channel: 'page', label: '页面源码审查', name: 'Apple Watch SE 3 保护壳',
     url: 'https://www.amazon.com/dp/B0X', platform: 'Amazon', status: 'completed', riskLevel: 'medium',
-    data: { name: 'Apple Watch SE 3 保护壳' }, ocr: [],
+    data: { name: 'Apple Watch SE 3 保护壳', imageFiles: llm ? ['0.png'] : [] },
+    ocr: llm ? [{ imageId: 'IMG-1', status: 'completed', text: 'Apple Watch' }] : [],
+    vision: vision ? [{ imageId: 'IMG-1', status: 'completed', message: 'Model review completed' }] : [],
+    textReview: llm ? [{ imageId: 'IMG-1', status: 'completed', message: 'Model review completed' }] : [],
     coverage: { path: '页面源码审查', checked: ['内置规则库'], not_checked: ['商标数据库'] }
   };
-  const shot = {
-    id: 'SHOT1', channel: 'screenshot', label: '截图审查', name: '截图审查',
-    status: 'completed', riskLevel: 'high', data: { name: '截图审查', imageFiles: ['IMG-1.jpg'] },
-    ocr: [], vision: [],
-    coverage: { path: '截图审查', checked: ['OCR'], not_checked: ['独立视觉'], complete: false }
-  };
-  const vision = mode === 'vision';
   return {
     task: {
       type: 'unified', status: 'completed', target: 'https://www.amazon.com/dp/B0X',
       platform: 'Amazon', mode: mode,
       coverage: vision
-        ? { path: '统一扫描：页面源码审查 + 截图审查', complete: true, checked: [], not_checked: [], warnings: [] }
-        : { path: '统一扫描：页面源码审查', complete: true, checked: [], not_checked: [], warnings: [] },
+        ? { path: '统一扫描：页面源码审查 + 页面图片审查（OCR 文字 + 独立视觉）', complete: true, checked: [], not_checked: [], warnings: [] }
+        : llm
+          ? { path: '统一扫描：页面源码审查 + 页面图片文字审查', complete: true, checked: [], not_checked: [], warnings: [] }
+          : { path: '统一扫描：页面源码审查', complete: true, checked: [], not_checked: [], warnings: [] },
       synthesis: vision
         ? { status: 'completed', summary: '总体风险可控', keyIssues: ['标题含未授权品牌词'], actions: ['删除品牌词后重新上架'], model: 'llm' }
         : { status: 'not_configured', summary: '', keyIssues: [], actions: [], model: '', message: '未配置模型' },
       duplicatesRemoved: vision ? 2 : 0
     },
-    products: vision ? [page, shot] : [page],
+    products: [page],
     findings: vision ? [
       { id: 'F1', productId: 'PAGE1', source: 'product_title', category: 'Sensitive words', match: 'Apple', severity: 'Medium', title: '敏感词命中：Apple', recommendation: '核实授权' },
-      { id: 'F2', productId: 'SHOT1', source: 'vision', imageId: 'IMG-1', category: 'IP', severity: 'High', title: '截图可见品牌标识', recommendation: '人工核实', evidence: 'Logo' }
+      { id: 'F2', productId: 'PAGE1', source: 'vision', imageId: 'IMG-1', category: 'IP', severity: 'High', title: '画面可见品牌标识', recommendation: '人工核实', evidence: 'Logo' }
     ] : []
   };
 }
@@ -247,24 +247,25 @@ async function main() {
     assert(!html.includes('PASS'));
   });
 
-  await test('unified vision report puts AI synthesis on top with both parts side by side', async () => {
+  await test('unified vision report puts AI synthesis on top with page image evidence', async () => {
     const html = await renderReport(unifiedDetail('vision'));
     for (const text of ['AI 综合总结', '总体风险结论', '总体风险可控', '标题含未授权品牌词', '删除品牌词后重新上架', '总结模型：llm', '跨来源去重', '移除重复条目 2 条',
-      '统一扫描覆盖声明', '统一扫描：页面源码审查 + 截图审查', '页面源码审查', '截图审查', '敏感词命中：Apple', '截图可见品牌标识']) {
+      '统一扫描覆盖声明', '统一扫描：页面源码审查 + 页面图片审查（OCR 文字 + 独立视觉）', '页面源码审查', '页面图片与逐图审查',
+      'IMG-1', '画面审查：已完成', 'OCR：已完成', 'Apple Watch', '敏感词命中：Apple', '画面可见品牌标识']) {
       assert(html.includes(text), text);
     }
-    // 综合总结必须排在最前，两部分结果随后
+    assert(!html.includes('截图'));
+    // 综合总结必须排在最前，页面源码审查随后
     assert(html.indexOf('AI 综合总结') < html.indexOf('页面源码审查'));
-    assert(html.indexOf('AI 综合总结') < html.indexOf('截图审查'));
   });
 
-  await test('unified without models is text matching only: no screenshot part, no AI summary', async () => {
+  await test('unified without models is text matching only: no image review, no AI summary', async () => {
     const html = await renderReport(unifiedDetail('rules'));
     assert(html.includes('统一扫描：页面源码审查'));
     assert(html.includes('未配置语言模型或视觉模型'));
     assert(html.includes('页面源码审查'));
-    assert(html.includes('本次未执行截图审查'));
-    assert(!html.includes('截图画面风险'));
+    assert(html.includes('未从页面提取到商品图片'));
+    assert(!html.includes('截图'));
     assert(!html.includes('跨来源去重'));
   });
 

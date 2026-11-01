@@ -1,6 +1,6 @@
-"""综合总结：把「页面源码审查」与「截图审查」的结果合并、去重，再交给模型总结。
+"""综合总结：把「页面源码审查」与「页面图片审查」的结果合并、去重，再交给模型总结。
 
-- 去重是确定性的：不依赖模型、永不失败（页面通道结果在前，截图通道重复项被丢弃）。
+- 去重是确定性的：不依赖模型、永不失败（页面文字结果在前，图片通道重复项被丢弃）。
 - AI 综合总结是增强项：优先语言模型（section="llm"），未配置时退回视觉模型
   （section="vision"）做纯文本汇总；两者都没有则如实标注“未配置模型”。
 - 模型作答不合法时按「失败即封闭」标记为不可用并写入覆盖警告，绝不编造结论。
@@ -63,10 +63,10 @@ def _key(finding: dict) -> tuple[str, str, str]:
 
 
 def dedupe(findings: list[dict]) -> tuple[list[dict], int]:
-    """跨来源去重：先到先得（调用方按「页面源码审查 → 截图审查」顺序传入）。
+    """跨来源去重：先到先得（调用方按「页面源码审查 → 页面图片审查」顺序传入）。
 
     后出现的重复条目丢弃，其来源追加到保留项的 sources 字段，便于报告说明
-    “该问题在源码与截图两处都被识别到”。返回 (保留后的 findings, 去掉的重复条数)。
+    “该问题在源码与图片两处都被识别到”。返回 (保留后的 findings, 去掉的重复条数)。
     """
     merged: dict[tuple, dict] = {}
     removed = 0
@@ -178,5 +178,5 @@ def summarize(task: dict, products: list[dict], findings: list[dict], settings: 
         else:
             log.warning("synthesis failed: %s", type(exc).__name__)
         return {**base, "status": "failed",
-                "message": "AI 综合总结不可用；页面与截图两部分结果仍然有效，请人工阅读"}
+                "message": "AI 综合总结不可用；页面与图片两部分结果仍然有效，请人工阅读"}
     return {**base, "status": "completed", **parsed}

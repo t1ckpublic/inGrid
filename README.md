@@ -151,7 +151,7 @@ print('password reset for user:', u['username'])
 |------|------|
 | **Exact Scan** | 粘贴商品 URL → 8 阶段流水线：URL 校验 → 页面发现 → 商品识别 → 信息抽取 → **图片提取** → OCR → 合规分析 → 报告生成。真实抓取页面、解析 JSON-LD/OG、下载图片、OCR 识别图中文字、规则 + LLM 审查 |
 | **Search Scan** | 平台 + 关键词 → 平台搜索页 / DuckDuckGo 站内搜索真实发现商品页 → 并发分析（并发数可在 Settings 调）。搜索不可达时自动降级到内置 demo 目录（任务标注 `demoFallback`），流水线其余环节照常真实执行 |
-| **统一扫描（扩展）** | 商品页点击左侧「直送」悬浮按钮 → 当前页源码直送 `/api/scans/unified`，采用哪种方式由后端按**已配置的模型**自动决定：配了视觉模型 → 页面源码审查 + 整页截图审查并行、跨来源去重 + AI 综合总结；只配语言模型 → 走与 URL 扫描相同的流水线（跳过后端抓取）；未配置模型 → 仅内置规则库文字匹配。适用于登录后 / 反爬页面 |
+| **统一扫描（扩展）** | 商品页点击左侧「直送」悬浮按钮 → 滚动加载整页后当前页源码直送 `/api/scans/unified`，采用哪种方式由后端按**已配置的模型**自动决定：配了视觉模型 → 页面源码审查 + 页面图片审查（每张图片送视觉模型独立审查画面 + OCR 图片文字送语言模型，双重检测）、跨来源去重 + AI 综合总结；只配语言模型 → 页面源码审查 + OCR 图片文字送语言模型；未配置模型 → 仅内置规则库文字匹配。适用于登录后 / 反爬页面 |
 | **商品图片审查** | 「New」页文本直审下方上传同一商品 1–8 张图片（JPEG/PNG/WebP，单张 ≤ 8 MiB、合计 ≤ 32 MiB）→ 5 阶段：图片加载 → OCR → 文字合规分析 → 视觉画面分析 → 报告生成。视觉模型独立配置，未配置时本地 OCR + 规则照常产出，但报告如实标记「审查不完整」，**不得判定通过** |
 | **文本直审（Quick Review）** | 粘贴任意语种文案，立即返回敏感词 / 合规扫描结果与整体评级 |
 | **报告** | 任务级报告含严重度统计、逐条 findings（定位原文 + 法规依据 + 整改建议 + 合规重写）；一键下载 **HTML 可视化报告**（原图热点框高亮违规文字区域 + 检测覆盖声明） |
@@ -214,8 +214,8 @@ print('password reset for user:', u['username'])
 POST /api/scans/exact        { target }                                 创建精确扫描
 POST /api/scans/search       { platform, keyword }                      创建搜索扫描
 POST /api/scans/images       multipart(files, productName, brand, …)     上传商品图片并创建任务
-POST /api/scans/unified      multipart(url, html, files?, …)             统一扫描（扩展直送，按已配模型自动选路）
-GET  /api/scans/mode                                                    当前账号的扫描方式（扩展据此决定是否截图）
+POST /api/scans/unified      multipart(url, html, …)                     统一扫描（扩展直送页面源码，按已配模型自动选路）
+GET  /api/scans/mode                                                    当前账号的扫描方式（扩展据此提示审查方式）
 GET  /api/scans | /api/scans/{id} | /api/scans/{id}/status              任务列表 / 详情 / 轮询
 POST /api/scans/{id}/stop | /resume                                     停止 / 恢复
 DELETE /api/scans/{id} | /api/reports/{id}                              删除任务 / 报告

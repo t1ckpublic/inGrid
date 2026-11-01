@@ -8,7 +8,7 @@ from typing import Any
 
 from .. import db
 from ..config import DATA_DIR, IMAGES_DIR, SCRIPTS_DIR
-from . import image_review, review, rules
+from . import review, rules
 
 _SEV_UP = {"Critical": "HIGH", "High": "HIGH", "Medium": "MEDIUM", "Low": "LOW", "Info": "INFO"}
 
@@ -201,53 +201,51 @@ def build_report_data(task: dict, products: list[dict], findings: list[dict], se
             if level == "PASS":
                 data["overall"]["level"] = "INCOMPLETE"
             data["overall"]["action"] = "审查不完整：先补齐缺失检查并人工复核，不得据此判定可上架。"
-        # 综合总结置顶；两部分结果并列
+        # 综合总结置顶；去重说明紧随其后
         data["synthesis"] = task.get("synthesis")
         data["duplicatesRemoved"] = task.get("duplicatesRemoved") or 0
-        shot = next((p for p in products if p.get("channel") == "screenshot"), None)
+        mode = task.get("mode") or "rules"
         data["meta"]["content_type"] = (
-            "页面源码 + 截图：OCR + 内置规则 + 文字上下文 + 独立视觉"
-            if shot is not None else "页面源码：OCR + 内置规则 + 文字上下文"
+            "页面源码 + 页面图片：OCR + 内置规则 + 文字上下文 + 独立视觉"
+            if mode == "vision"
+            else "页面源码 + 页面图片：OCR + 内置规则 + 文字上下文"
+            if mode == "llm"
+            else "页面源码：内置规则文字匹配"
         )
         sections = []
         for product in products:
-            channel = product.get("channel") or "page"
             part = {
-                "key": channel,
-                "label": product.get("label") or ("截图审查" if channel == "screenshot" else "页面源码审查"),
+                "key": product.get("channel") or "page",
+                "label": product.get("label") or "页面源码审查",
                 "productId": product.get("id"),
                 "name": (product.get("data") or {}).get("name") or product.get("name"),
                 "findings": [f for f in findings if f.get("productId") == product.get("id")],
             }
             part["findingCount"] = len(part["findings"])
-            if channel == "screenshot":
-                part["coverage"] = product.get("coverage") or image_review.coverage(
-                    product, rules_done=True, finished=finished)
-                ocr_by_id = {r["imageId"]: r for r in product.get("ocr", [])}
-                vision_by_id = {r["imageId"]: r for r in product.get("vision", [])}
-                evidence = []
-                for index, filename in enumerate((product.get("data") or {}).get("imageFiles", [])):
-                    image_id = f"IMG-{index + 1}"
-                    path = IMAGES_DIR / product["id"] / filename
-                    evidence.append({
-                        "imageId": image_id, "path": str(path) if path.is_file() else "",
-                        "ocr": ocr_by_id.get(image_id, {"text": "", "status": "pending", "message": "未完成"}),
-                        "vision": vision_by_id.get(image_id, {"status": "pending", "message": "未完成"}),
-                        "findings": [f for f in part["findings"] if f.get("imageId") == image_id],
-                    })
-                part["image_evidence"] = evidence
-            else:
-                part["coverage"] = product.get("coverage") or review.coverage_statement(
-                    settings, bool(product.get("ocr")))
-                part["image"] = image_audit
-                part["rewrite"] = rewrite_data
+            part["coverage"] = product.get("coverage") or review.coverage_statement(
+                settings, bool(product.get("ocr")))
+            part["image"] = image_audit
+            part["rewrite"] = rewrite_data
+            # 页面图片审查证据：逐图 OCR / 文字上下文 / 独立视觉状态
+            ocr_by_id = {r["imageId"]: r for r in product.get("ocr", [])}
+            vision_by_id = {r["imageId"]: r for r in product.get("vision", [])}
+            evidence = []
+            for index, filename in enumerate((product.get("data") or {}).get("imageFiles", [])):
+                image_id = f"IMG-{index + 1}"
+                path = IMAGES_DIR / product["id"] / filename
+                evidence.append({
+                    "imageId": image_id, "path": str(path) if path.is_file() else "",
+                    "ocr": ocr_by_id.get(image_id, {"text": "", "status": "pending", "message": "未完成"}),
+                    "vision": vision_by_id.get(image_id, {"status": "pending", "message": "未完成"}),
+                    "findings": [f for f in part["findings"] if f.get("imageId") == image_id],
+                })
+            part["image_evidence"] = evidence
             sections.append(part)
         data["sections"] = sections
-        # 合并明细：每条发现标注所属通道，避免两部分混淆；此处为跨来源去重后的最终清单
-        labels = {s["productId"]: s["label"] for s in sections}
+        # 合并明细：去重后的最终清单（页面文字与页面图片两条路径已合并）
         data["issues"] = [
             {"location": " / ".join(x for x in (
-                labels.get(f.get("productId")), product_names.get(f.get("productId")),
+                product_names.get(f.get("productId")),
                 f.get("imageId") or f.get("source", "")) if x),
              "severity": _SEV_UP.get(f.get("severity"), "INFO"),
              "problem": f"{f['title']} — {f['description']}",

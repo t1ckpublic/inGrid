@@ -10,7 +10,7 @@ from PIL import Image
 
 from app.main import app
 from app import db, engine
-from app.pipeline import image_review, llm, ocr, report, synthesis
+from app.pipeline import fetch, image_review, llm, ocr, report, synthesis
 
 
 def png(color="red", size=(32, 32)):
@@ -104,13 +104,21 @@ def test_coverage_and_incomplete_html_never_pass():
     assert coverage["warnings"]
 
 
-# ---------------------------------------------------------------- 统一扫描（页面直送 + 截图直送）
+# ---------------------------------------------------------------- 统一扫描（页面源码直送 + 页面图片审查）
 
 UNIFIED_URL = "https://www.amazon.com/dp/B0TEST1234"
 UNIFIED_HTML = """
 <html><body><main>
   <span id="productTitle">Apple Watch SE 3 保护壳</span>
   <div id="productDescription">Compatible with Apple Watch bands.</div>
+</main></body></html>
+"""
+UNIFIED_HTML_IMAGES = """
+<html><body><main>
+  <span id="productTitle">Apple Watch SE 3 保护壳</span>
+  <div id="productDescription">Compatible with Apple Watch bands.</div>
+  <img src="https://images.example.com/main.png">
+  <img src="https://images.example.com/detail.png">
 </main></body></html>
 """
 UNIFIED_LLM = {"provider": "Custom", "apiKey": "llm-secret", "baseUrl": "https://llm.invalid/v1", "model": "chosen-llm"}
@@ -141,12 +149,20 @@ def stub_models():
             visual = kwargs.get("section") == "vision"
             return json.dumps({"issues": [{
                 "imageId": image_id, "severity": "HIGH", "category": "IP / Trademark",
-                "location": "截图中可见的品牌标识" if visual else "文字上下文中的品牌词",
-                "problem": "截图可见疑似品牌标识" if visual else "文字上下文含品牌词",
+                "location": "画面中可见的品牌标识" if visual else "文字上下文中的品牌词",
+                "problem": "画面可见疑似品牌标识" if visual else "文字上下文含品牌词",
                 "recommendation": "人工核实授权", "regulation": "Trademark policy",
             }]}, ensure_ascii=False)
         raise AssertionError(f"unexpected model call: {source}")
     return chat
+
+
+def stub_page_images(monkeypatch):
+    """页面图片下载与 OCR 打桩：两张识别出文字的页面图片（尺寸过 OCR 预筛下限）。"""
+    blobs = iter([png(size=(300, 200)), png("blue", size=(300, 200))])
+    monkeypatch.setattr(fetch, "download_image", lambda url, **kwargs: next(blobs, None))
+    monkeypatch.setattr(ocr, "ocr_image", lambda blob, image_id, settings=None: {
+        "imageId": image_id, "text": "Apple Watch", "language": "en", "confidence": 0.9, "regions": []})
 
 
 def test_scan_mode_reflects_configured_models():
@@ -158,23 +174,25 @@ def test_scan_mode_reflects_configured_models():
 
 def test_scan_mode_endpoint_reports_user_configuration(test_user):
     with TestClient(app) as client:
-        assert client.get("/api/scans/mode").json() == {
-            "mode": "rules", "vision": False, "llm": False, "screenshots": False}
+        assert client.get("/api/scans/mode").json() == {"mode": "rules", "vision": False, "llm": False}
         db.save_settings({"llm": UNIFIED_LLM, "vision": UNIFIED_VISION}, test_user["id"])
         try:
-            assert client.get("/api/scans/mode").json() == {
-                "mode": "vision", "vision": True, "llm": True, "screenshots": True}
+            assert client.get("/api/scans/mode").json() == {"mode": "vision", "vision": True, "llm": True}
         finally:
             db.save_settings({}, test_user["id"])
 
 
 def test_unified_without_models_is_pure_text_matching():
-    task = engine.create_unified(UNIFIED_URL, UNIFIED_HTML, [png()],
+    task = engine.create_unified(UNIFIED_URL, UNIFIED_HTML,
                                  product_name="Apple Watch SE 3", settings={"llm": {}, "vision": {}})
     rec = wait(task["id"], timeout=15)
     assert rec["task"]["type"] == "unified"
     assert rec["task"]["mode"] == "rules"
-    assert [p.get("channel") for p in rec["productList"]] == ["page"]  # 未消费截图
+    # 未配置模型：不安排任何图片审查阶段，仅页面源码规则匹配
+    assert [s["name"] for s in rec["task"]["stages"]] == engine.UNIFIED_PAGE_STAGES + engine.UNIFIED_TAIL_STAGES
+    assert [p.get("channel") for p in rec["productList"]] == ["page"]
+    page = rec["productList"][0]
+    assert page["vision"] == [] and page["textReview"] == []
     assert rec["task"]["coverage"]["path"] == "统一扫描：页面源码审查"
     assert rec["task"]["coverage"]["complete"] is True
     assert rec["task"]["synthesis"] == {"summary": "", "keyIssues": [], "actions": [], "model": "",
@@ -185,66 +203,107 @@ def test_unified_without_models_is_pure_text_matching():
     html = report.render_report_html(task["id"])
     assert "未配置语言模型或视觉模型" in html
     assert "<h3>页面源码审查</h3>" in html
-    assert "<h3>截图审查</h3>" not in html
 
 
-def test_unified_llm_only_matches_previous_page_direct_send(monkeypatch):
+def test_unified_llm_only_reviews_page_and_image_text(monkeypatch):
     monkeypatch.setattr(llm, "chat", stub_models())
-    task = engine.create_unified(UNIFIED_URL, UNIFIED_HTML, [png(), png("blue")],
+    stub_page_images(monkeypatch)
+    task = engine.create_unified(UNIFIED_URL, UNIFIED_HTML_IMAGES,
                                  product_name="Apple Watch SE 3", settings={"llm": UNIFIED_LLM, "vision": {}})
     rec = wait(task["id"], timeout=15)
     assert rec["task"]["status"] == "completed"
     assert rec["task"]["mode"] == "llm"
-    assert [p.get("channel") for p in rec["productList"]] == ["page"]  # 只有语言模型时不跑截图审查
-    assert rec["task"]["coverage"]["path"] == "统一扫描：页面源码审查"
+    # 只有语言模型：OCR 图片文字送语言模型，不做独立视觉审查
+    assert [s["name"] for s in rec["task"]["stages"]] == (
+        engine.UNIFIED_PAGE_STAGES + ["Image text analysis"] + engine.UNIFIED_TAIL_STAGES)
+    assert [p.get("channel") for p in rec["productList"]] == ["page"]
+    page = rec["productList"][0]
+    assert len(page["data"]["imageFiles"]) == 2  # 页面图片从源码提取
+    assert [r["imageId"] for r in page["textReview"]] == ["IMG-1", "IMG-2"]
+    assert all(r["status"] == "completed" for r in page["textReview"])
+    assert page["vision"] == []
+    assert rec["task"]["coverage"]["path"] == "统一扫描：页面源码审查 + 页面图片文字审查"
+    assert rec["task"]["coverage"]["complete"] is True
+    assert any(f["source"] == "ocr" for f in rec["findingList"])  # 图片文字经语言模型命中
+    assert not any(f["source"] == "vision" for f in rec["findingList"])
+    # 两张图片产出证据相同的发现，跨来源去重后只保留一条
+    assert rec["task"]["duplicatesRemoved"] == 1
     assert rec["task"]["synthesis"]["status"] == "completed"
     assert rec["task"]["synthesis"]["model"] == "llm"
-    assert not any(f["source"] == "vision" for f in rec["findingList"])
     html = report.render_report_html(task["id"])
     assert "<h3>页面源码审查</h3>" in html
-    assert "<h3>截图审查</h3>" not in html
 
 
-def test_unified_vision_mode_runs_both_channels_then_dedupes_and_summarizes(monkeypatch):
+def test_unified_vision_mode_reviews_page_images_text_and_visual(monkeypatch):
     monkeypatch.setattr(llm, "chat", stub_models())
-    monkeypatch.setattr(ocr, "ocr_image", lambda blob, image_id, settings=None: {
-        "imageId": image_id, "text": "Apple Watch", "language": "en", "confidence": 0.9, "regions": []})
-    task = engine.create_unified(UNIFIED_URL, UNIFIED_HTML, [png(), png("blue")],
+    stub_page_images(monkeypatch)
+    task = engine.create_unified(UNIFIED_URL, UNIFIED_HTML_IMAGES,
                                  product_name="Apple Watch SE 3",
                                  settings={"llm": UNIFIED_LLM, "vision": UNIFIED_VISION})
     rec = wait(task["id"], timeout=20)
     assert rec["task"]["status"] == "completed"
     assert rec["task"]["mode"] == "vision"
-    assert [p.get("channel") for p in rec["productList"]] == ["page", "screenshot"]
-    assert rec["task"]["coverage"]["path"] == "统一扫描：页面源码审查 + 截图审查"
+    assert [s["name"] for s in rec["task"]["stages"]] == (
+        engine.UNIFIED_PAGE_STAGES + engine.UNIFIED_IMAGE_STAGES + engine.UNIFIED_TAIL_STAGES)
+    assert [p.get("channel") for p in rec["productList"]] == ["page"]
+    page = rec["productList"][0]
+    # 双重检测：每张图片既 OCR 文字送语言模型，又送视觉模型独立审查画面
+    assert [r["imageId"] for r in page["textReview"]] == ["IMG-1", "IMG-2"]
+    assert all(r["status"] == "completed" for r in page["textReview"])
+    assert [r["imageId"] for r in page["vision"]] == ["IMG-1", "IMG-2"]
+    assert all(r["status"] == "completed" for r in page["vision"])
+    assert rec["task"]["coverage"]["path"] == "统一扫描：页面源码审查 + 页面图片审查（OCR 文字 + 独立视觉）"
     assert rec["task"]["coverage"]["complete"] is True
-    # 页面源码与截图两处都命中的「Apple」只保留一条，另一条如实记为已移除
-    assert rec["task"]["duplicatesRemoved"] >= 1
+    # 页面源码命中的「Apple」来自内置规则库；图片通道的发现按来源区分
     assert {f["source"] for f in rec["findingList"] if f.get("match") == "Apple"} == {"product_title"}
     assert any(f["source"] == "vision" for f in rec["findingList"])
+    assert any(f["source"] == "ocr" for f in rec["findingList"])
+    # 两张图片的同类发现证据相同，跨来源去重后各只保留一条
+    assert rec["task"]["duplicatesRemoved"] == 2
     assert rec["task"]["synthesis"]["status"] == "completed"
     assert rec["task"]["synthesis"]["model"] == "llm"  # 总结优先用语言模型
     html = report.render_report_html(task["id"])
-    assert "<h3>页面源码审查</h3>" in html and "<h3>截图审查</h3>" in html
+    assert "<h3>页面源码审查</h3>" in html
     assert "跨来源去重" in html
     assert "AI 综合总结" in html
 
 
 def test_unified_vision_only_synthesis_falls_back_to_vision_model(monkeypatch):
     monkeypatch.setattr(llm, "chat", stub_models())
-    task = engine.create_unified(UNIFIED_URL, UNIFIED_HTML, [png()], settings={"llm": {}, "vision": UNIFIED_VISION})
+    task = engine.create_unified(UNIFIED_URL, UNIFIED_HTML, settings={"llm": {}, "vision": UNIFIED_VISION})
     rec = wait(task["id"], timeout=20)
     assert rec["task"]["mode"] == "vision"
     assert rec["task"]["synthesis"]["status"] == "completed"
     assert rec["task"]["synthesis"]["model"] == "vision"  # 没有语言模型时总结用视觉模型
 
 
+def test_unified_endpoint_accepts_html_file_part_over_1mb():
+    """页面源码以文件部件发送：不受 multipart 文本字段 1MB 上限约束；>8MB 仍 413。"""
+    # 填充字节放进 <script>：体积照超 1MB，但页面文本抽取跳过它，管线保持轻快
+    big = ("<html><body><main><span id=\"productTitle\">Apple Watch SE 3 保护壳</span>"
+           + "<script>" + "x" * (2 * 1024 * 1024) + "</script></main></body></html>")
+    with TestClient(app) as client:
+        response = client.post("/api/scans/unified",
+                               data={"url": UNIFIED_URL, "productName": "Apple Watch SE 3"},
+                               files={"html": ("page.html", big, "text/html")})
+        assert response.status_code == 201
+        task = response.json()
+        assert task["type"] == "unified"
+        engine.stop(task["id"])
+        rec = wait(task["id"], timeout=15)
+        assert rec["task"]["status"] in {"stopped", "completed", "failed"}
+        too_big = client.post("/api/scans/unified",
+                              data={"url": UNIFIED_URL},
+                              files={"html": ("page.html", "x" * (9 * 1024 * 1024), "text/html")})
+        assert too_big.status_code == 413
+
+
 def test_cross_source_dedupe_is_deterministic_and_keeps_first():
     page = {"id": "F1", "productId": "P1", "category": "Sensitive words", "match": "Apple",
             "title": "敏感词命中：Apple", "severity": "Medium", "source": "product_title"}
-    shot = {"id": "F2", "productId": "P2", "category": "Sensitive words", "match": "Apple",
-            "title": "敏感词命中：Apple", "severity": "Medium", "source": "ocr", "imageId": "IMG-1"}
-    kept, removed = synthesis.dedupe([page, shot])
+    image = {"id": "F2", "productId": "P1", "category": "Sensitive words", "match": "Apple",
+             "title": "敏感词命中：Apple", "severity": "Medium", "source": "ocr", "imageId": "IMG-1"}
+    kept, removed = synthesis.dedupe([page, image])
     assert removed == 1
     assert [f["id"] for f in kept] == ["F1"]
     assert kept[0]["sources"] == ["product_title", "ocr"]

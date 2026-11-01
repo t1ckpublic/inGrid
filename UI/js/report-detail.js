@@ -380,7 +380,7 @@
     return html;
   }
 
-  /* ---------- unified report（综合总结置顶 + 页面源码 / 截图两部分并列） ---------- */
+  /* ---------- unified report（综合总结置顶 + 页面源码审查，含页面图片逐图证据） ---------- */
   function unifiedComplete(detail) {
     return detail.task.status === 'completed' &&
       !!(detail.task.coverage && detail.task.coverage.complete === true);
@@ -404,7 +404,7 @@
     } else if (s.status === 'not_configured') {
       body = '<p class="hint">未配置语言模型或视觉模型，本次仅使用内置规则库进行文字匹配，没有 AI 综合总结。</p>';
     } else {
-      body = '<p class="hint">' + ui.esc(s.message || 'AI 综合总结不可用') + '；下方两部分结果仍然有效，请人工阅读。</p>';
+      body = '<p class="hint">' + ui.esc(s.message || 'AI 综合总结不可用') + '；下方页面源码与页面图片的审查结果仍然有效，请人工阅读。</p>';
     }
     var dedupe = task.duplicatesRemoved
       ? '<p class="hint">跨来源去重：合并同一问题后移除重复条目 ' + ui.esc(task.duplicatesRemoved) + ' 条。</p>'
@@ -428,12 +428,7 @@
     var complete = unifiedComplete(detail);
     var products = detail.products || [];
     var findings = detail.findings || [];
-    var page = null;
-    var shot = null;
-    for (var i = 0; i < products.length; i++) {
-      if (products[i].channel === 'screenshot') shot = products[i];
-      else if (!page) page = products[i];
-    }
+    var page = products[0] || null;
     var coverage = task.coverage || {};
     var html = renderSynthesis(task);
 
@@ -453,45 +448,26 @@
       '<h3 class="section-h mt-3">警告与失败说明</h3>' +
       coverageList(coverage.warnings, '没有额外警告记录；仍须阅读未覆盖范围。') + '</section>';
 
-    /* 页面源码审查 */
-    var pageFindings = page ? findings.filter(function (f) { return f.productId === page.id; }) : [];
+    /* 页面源码审查（含页面图片的逐图审查证据） */
     if (page) {
       var pd = page.data || {};
+      var pageFindings = findings.filter(function (f) { return f.productId === page.id; });
+      var vision = pageFindings.filter(function (f) { return f.source === 'vision'; });
+      var text = pageFindings.filter(function (f) { return f.source !== 'vision'; });
       html += '<section class="card"><div class="card-head"><div class="stack"><span class="meta">页面源码审查</span>' +
         '<h2 class="section-title" style="margin:0">' + ui.esc(pd.name || page.name || page.url) + '</h2></div>' +
         '<div class="summary-strip">' + ui.statusBadge(page.status) + ui.riskBadge(page.riskLevel) + '</div></div><hr class="hr">' +
         '<div class="kv"><div class="kv-item"><span class="kv-key">平台</span><span class="kv-val">' + ui.esc(page.platform || '—') + '</span></div>' +
         '<div class="kv-item full"><span class="kv-key">URL</span><span class="kv-val mono">' + ui.esc(page.url) + '</span></div></div>' +
         renderPartCoverage(page) + '</section>';
-      html += '<section class="stack">' + sectionTitle('scan-line', '页面 OCR 识别文字') +
-        (visibleOcr(page).length ? renderOcr(page) : '<p class="hint">页面图片未识别到可读文字。</p>') + '</section>';
-      html += '<section class="stack">' + sectionTitle('shield-alert', '页面源码审查发现') +
-        renderImageFindings(pageFindings, complete) + '</section>';
-      if (page.rewrite) html += renderRewrite(page.rewrite);
-    }
-
-    /* 截图审查 */
-    if (shot) {
-      var sd = shot.data || {};
-      var shotFindings = findings.filter(function (f) { return f.productId === shot.id; });
-      var vision = shotFindings.filter(function (f) { return f.source === 'vision'; });
-      var text = shotFindings.filter(function (f) { return f.source !== 'vision'; });
-      html += '<section class="card"><div class="card-head"><div class="stack"><span class="meta">截图审查</span>' +
-        '<h2 class="section-title" style="margin:0">' + ui.esc(sd.name || '截图审查') + '</h2></div>' +
-        '<div class="summary-strip">' + ui.statusBadge(shot.status) + ui.riskBadge(shot.riskLevel) + '</div></div><hr class="hr">' +
-        renderPartCoverage(shot) + '</section>';
-      html += '<section class="card"><div class="stack">' + sectionTitle('images', '截图与逐图画面审查') +
-        '<div class="mt-3">' + (imageFiles(shot).length ? renderImageEvidence(shot) : '<p class="hint">尚无图片记录。</p>') +
+      html += '<section class="card"><div class="stack">' + sectionTitle('images', '页面图片与逐图审查') +
+        '<div class="mt-3">' + (imageFiles(page).length ? renderImageEvidence(page) : '<p class="hint">未从页面提取到商品图片。</p>') +
         '</div></div></section>';
-      html += '<section class="stack">' + sectionTitle('scan-eye', '截图画面风险') +
+      html += '<section class="stack">' + sectionTitle('scan-eye', '图片画面风险') +
         renderImageFindings(vision, complete) + '</section>';
-      html += '<section class="stack">' + sectionTitle('scan-line', '截图文字 / 商品描述风险') +
+      html += '<section class="stack">' + sectionTitle('shield-alert', '页面文字与图片文字风险') +
         renderImageFindings(text, complete) + '</section>';
-    } else {
-      html += '<section class="card"><div class="stack"><h2 class="section-title" style="margin:0">截图审查</h2>' +
-        '<p class="hint">' + (task.mode === 'vision'
-          ? '本次未收到截图，截图审查未执行。'
-          : '本次未执行截图审查（未配置视觉模型）。') + '</p></div></section>';
+      if (page.rewrite) html += renderRewrite(page.rewrite);
     }
     return html;
   }

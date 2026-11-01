@@ -1533,14 +1533,13 @@ async def create_image_scan(
 
 @app.get("/api/scans/mode")
 def scan_mode(user: dict = UserDep) -> dict:
-    """当前用户配置的模型决定扫描方式：vision（页面源码审查 + 截图审查）/ llm / rules。"""
+    """当前用户配置的模型决定扫描方式：vision（含图片视觉审查）/ llm（图片 OCR 文字审查）/ rules。"""
     settings = db.get_settings(user["id"])
     mode = engine.scan_mode(settings)
     return {
         "mode": mode,
         "vision": mode == "vision",
         "llm": llm.llm_configured(settings),
-        "screenshots": mode == "vision",
     }
 
 
@@ -1548,41 +1547,43 @@ def scan_mode(user: dict = UserDep) -> dict:
 async def create_unified_scan(
     request: Request,
     url: str = Form(""),
-    html: str = Form(""),
+    # 页面源码以文件部件接收：普通文本字段受 multipart 解析器 1MB 上限约束，
+    # 文件部件走磁盘缓冲不受此限（请求整体仍受 uploads 中间件上限约束）。
+    html: UploadFile = File(...),
     productName: str = Form(""),
     brand: str = Form(""),
     description: str = Form(""),
     platform: str = Form(""),
-    files: list[UploadFile] | None = File(None),
     user: dict = UserDep,
     _csrf: None = Depends(auth.require_csrf),
 ) -> dict:
-    """浏览器扩展直供的统一扫描入口。
+    """浏览器扩展直供的统一扫描入口（原「页面直送」：滚动加载后直送页面源码，不再滚动截图）。
 
-    页面源码审查（始终执行）与截图审查（配置了视觉模型时）合并为同一个任务：
-    配置了视觉模型 → 两条通道都跑，结果去重后由模型综合总结；只配语言模型 → 等价页面直送；
-    没有模型 → 内置规则库文字匹配。具体走哪条由后端按配置决定，扩展只发一个请求。
+    后端从页面源码提取商品图片：配置了视觉模型 → 图片送视觉模型 + OCR 图片文字送语言模型
+    （双重检测）；只配语言模型 → OCR 图片文字送语言模型；没有模型 → 内置规则库文字匹配。
+    网站文字始终进入文字审查。具体走哪条由后端按配置决定，扩展只发一个请求。
     """
     from starlette.concurrency import run_in_threadpool
 
     url = (url or "").strip()
     if not url:
         raise HTTPException(status_code=422, detail="url is required")
-    if not html or not html.strip():
+    html_bytes = await html.read(_MAX_PAGE_HTML + 1)
+    if not html_bytes:
         raise HTTPException(status_code=422, detail="html is required")
-    if len(html.encode("utf-8", "ignore")) > _MAX_PAGE_HTML:
+    if len(html_bytes) > _MAX_PAGE_HTML:
         raise HTTPException(status_code=413, detail="html too large (>8MB)")
+    html = html_bytes.decode("utf-8", "ignore")
+    if not html.strip():
+        raise HTTPException(status_code=422, detail="html is required")
     for value, limit, field in ((productName, 200, "productName"), (brand, 200, "brand"),
                                 (description, 10_000, "description"), (platform, 80, "platform")):
         if len(value) > limit:
             raise HTTPException(status_code=422, detail=f"{field} is too long")
-    uploads = [f for f in (files or []) if f is not None]
-    blobs = await run_in_threadpool(_validate_image_uploads, uploads) if uploads else []
-    auth.audit(user, "scan.create", target=url[:120],
-               detail={"type": "unified", "screenshots": len(blobs)}, request=request)
+    auth.audit(user, "scan.create", target=url[:120], detail={"type": "unified"}, request=request)
     try:
         return await run_in_threadpool(
-            engine.create_unified, url, html, blobs, productName.strip(), brand.strip(),
+            engine.create_unified, url, html, productName.strip(), brand.strip(),
             description.strip(), platform.strip(), user["id"], db.get_settings(user["id"]),
         )
     except HTTPException:

@@ -8,16 +8,14 @@ from starlette.responses import JSONResponse
 
 from .pipeline.image_review import MAX_REQUEST_BYTES
 
-# 统一扫描同时携带页面源码（≤8 MiB）与截图切片（≤32 MiB），上限相应放宽
-UNIFIED_EXTRA_BYTES = 8 * 1024 * 1024
-
 
 def _limit_for(path: str) -> int | None:
-    """按路径取上限。运行时读取 MAX_REQUEST_BYTES，不把数值固化在导入期。"""
-    if path == "/api/scans/images":
+    """按路径取上限。运行时读取 MAX_REQUEST_BYTES，不把数值固化在导入期。
+
+    统一扫描只携带页面源码（端点内另校验 html ≤ 8 MiB），与图片上传同上限即可。
+    """
+    if path in ("/api/scans/images", "/api/scans/unified"):
         return MAX_REQUEST_BYTES
-    if path == "/api/scans/unified":
-        return MAX_REQUEST_BYTES + UNIFIED_EXTRA_BYTES
     return None
 
 

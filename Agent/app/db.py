@@ -298,7 +298,11 @@ def stop_image_task(task_id: str, event=None) -> dict | None:
         task = rec["task"]
         if task["status"] == "running":
             task.update(status="stopped", finishedAt=now_ms(), currentStage=None)
-            task.setdefault("coverage", {})["complete"] = False
+            # 统一扫描首次 checkpoint 前 coverage 仍是 None，不能 setdefault 后直接下标
+            coverage = task.get("coverage")
+            if not isinstance(coverage, dict):
+                coverage = task["coverage"] = {}
+            coverage["complete"] = False
             for stage in task.get("stages") or []:
                 if stage["status"] == "running":
                     stage["status"] = "pending"

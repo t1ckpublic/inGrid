@@ -355,7 +355,7 @@ def render_synthesis(synthesis: dict[str, Any], removed: int = 0) -> str:
     else:
         body = [
             f'<p>{esc(synthesis.get("message") or "AI 综合总结不可用")}</p>',
-            '<p>下方「页面源码审查」与「截图审查」两部分结果仍然有效，请人工阅读。</p>',
+            '<p>下方页面源码与页面图片的审查结果仍然有效，请人工阅读。</p>',
         ]
         model_html = ""
     removed_html = f'<p class="coverage-cost">跨来源去重：合并同一问题后移除重复条目 {esc(removed)} 条。</p>' if removed else ""
@@ -369,7 +369,7 @@ def render_synthesis(synthesis: dict[str, Any], removed: int = 0) -> str:
 
 
 def render_sections(sections: list[dict[str, Any]], base_dir: Path) -> str:
-    """统一扫描的两部分并列结果：各自列出发现、覆盖声明与证据。"""
+    """统一扫描的分部分结果：页面源码审查（含页面图片的逐图证据）。"""
     if not sections:
         return ""
     blocks = []
