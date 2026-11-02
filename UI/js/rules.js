@@ -112,8 +112,8 @@
       '<div class="field"><label class="label">' + esc(t('Priority (lower runs first)')) + '</label><input class="input" id="rf-priority" type="number" value="' + r.priority + '"></div>' +
       '<div class="field span-2"><label class="label">' + esc(t('Description')) + '</label><input class="input" id="rf-desc" value="' + esc(r.description || '') + '" maxlength="500"></div>' +
       '<div class="field"><label class="label">' + esc(t('Platforms (comma separated, e.g. Amazon, Temu)')) + '</label><input class="input" id="rf-platforms" value="' + esc((r.platforms || []).join(', ')) + '"></div>' +
-      '<div class="field"><label class="label">' + esc(t('Markets (comma separated, e.g. 美国, 欧盟)')) + '</label><input class="input" id="rf-markets" value="' + esc((r.markets || []).join(', ')) + '"></div>' +
-      '<div class="field"><label class="label">' + esc(t('Categories (comma separated, e.g. 护肤, 母婴)')) + '</label><input class="input" id="rf-categories" value="' + esc((r.categories || []).join(', ')) + '"></div>' +
+      '<div class="field"><label class="label">' + esc(t('Markets (comma separated, e.g. US, EU)')) + '</label><input class="input" id="rf-markets" value="' + esc((r.markets || []).join(', ')) + '"></div>' +
+      '<div class="field"><label class="label">' + esc(t('Categories (comma separated, e.g. skincare, baby & mom)')) + '</label><input class="input" id="rf-categories" value="' + esc((r.categories || []).join(', ')) + '"></div>' +
       '<div class="field"><label class="label">' + esc(t('Languages (comma separated, e.g. zh, en)')) + '</label><input class="input" id="rf-languages" value="' + esc((r.languages || []).join(', ')) + '"></div>' +
       '<div class="field span-2"><label class="label">' + esc(t('Knowledge bases to inject when matched')) + '</label>' + kbCheckList(r.kbIds) + '</div>' +
       '<div class="field span-2"><label class="label">' + esc(t('Review focus hint (injected into LLM prompt, max 500 chars)')) + '</label>' +
@@ -159,7 +159,7 @@
       '<div class="rule-form">' +
       '<div class="field"><label class="label">' + esc(t('Platform')) + '</label><input class="input" id="tf-platform" value="' + esc((rule.platforms || [])[0] || '') + '" placeholder="Amazon"></div>' +
       '<div class="field"><label class="label">' + esc(t('Language')) + '</label><input class="input" id="tf-language" placeholder="zh / en"></div>' +
-      '<div class="field span-2"><label class="label">' + esc(t('Target / product name')) + '</label><input class="input" id="tf-target" placeholder="' + esc(t('e.g. 美白护肤霜 美国站')) + '"></div>' +
+      '<div class="field span-2"><label class="label">' + esc(t('Target / product name')) + '</label><input class="input" id="tf-target" placeholder="' + esc(t('e.g. whitening cream, US store')) + '"></div>' +
       '</div>' +
       '<div class="row-actions"><button type="button" class="btn btn-ghost" id="tf-cancel">' + esc(t('Close')) + '</button>' +
       '<button type="button" class="btn btn-primary" id="tf-run"><i class="ic ic-sm" data-lucide="flask-conical"></i> ' + esc(t('Run test')) + '</button></div>' +

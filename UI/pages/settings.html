@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Settings · inGrid</title>
+    <title data-i18n="Settings · inGrid">Settings · inGrid</title>
     <link rel="icon" type="image/png" href="../img/icon-black.png" media="(prefers-color-scheme: light)">
     <link rel="icon" type="image/png" href="../img/icon-white.png" media="(prefers-color-scheme: dark)">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css">
@@ -169,19 +169,19 @@
         <div class="card" id="api-tokens-card">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">API Tokens</span>
-              <span class="section-title" data-i18n="API Tokens">API Token</span>
-              <span class="subtitle" data-i18n="Tokens let the browser extension submit pages under your account. The plaintext is shown only once at creation.">浏览器扩展凭 Token 以你的账号送审页面；明文仅在创建时显示一次，请立即复制保存。</span>
+              <span class="meta" data-i18n="API Tokens">API Tokens</span>
+              <span class="section-title" data-i18n="API Tokens">API Tokens</span>
+              <span class="subtitle" data-i18n="Tokens let the browser extension submit pages under your account. The plaintext is shown only once at creation.">Tokens let the browser extension submit pages under your account. The plaintext is shown only once at creation.</span>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" id="token-create"><i class="ic" data-lucide="plus"></i> <span data-i18n="Generate token">生成 Token</span></button>
+            <button type="button" class="btn btn-secondary btn-sm" id="token-create"><i class="ic" data-lucide="plus"></i> <span data-i18n="Generate token">Generate token</span></button>
           </div>
           <hr class="hr">
           <div id="token-new" class="hidden stack">
             <div class="field">
-              <label class="label" data-i18n="New token (copy now — shown once)">新 Token（仅显示一次，请立即复制）</label>
+              <label class="label" data-i18n="New token (copy now — shown once)">New token (copy now — shown once)</label>
               <div class="flex gap-2">
                 <input class="input mono grow" id="token-new-value" type="text" readonly>
-                <button type="button" class="btn btn-ghost btn-sm" id="token-copy"><i class="ic" data-lucide="copy"></i> <span data-i18n="Copy">复制</span></button>
+                <button type="button" class="btn btn-ghost btn-sm" id="token-copy"><i class="ic" data-lucide="copy"></i> <span data-i18n="Copy">Copy</span></button>
               </div>
             </div>
           </div>

@@ -56,7 +56,7 @@ function harness() {
   const created = [];
   const document = {
     readyState: 'complete',
-    documentElement: { getAttribute: () => null },
+    documentElement: { getAttribute: () => null, setAttribute() {} },
     body: element(),
     createElement: (tag) => { const el = element(); el.tag = tag; created.push(el); return el; },
     querySelector: () => get('content'), querySelectorAll: () => []
@@ -72,6 +72,9 @@ function harness() {
     setInterval: () => 1, clearInterval() {}, setTimeout: () => 2, clearTimeout() {},
     fetch() { throw new Error('Unexpected network request'); }
   });
+  /* 控制器可见文案统一走 i18n.t()：测试加载真实字典并固定中文，断言即校验字典条目 */
+  vm.runInContext(source('js/i18n.js'), context, { filename: 'i18n.js' });
+  window.CP.i18n.setLang('zh', false);
   return { get, window, context, windowEvents, doc: { created } };
 }
 
@@ -367,7 +370,7 @@ async function main() {
     };
     runController(h, 'models'); await flush();
     assert(h.get('llm-profiles').innerHTML.includes('Primary'));
-    assert(h.get('llm-profiles').innerHTML.includes('Active'));
+    assert(h.get('llm-profiles').innerHTML.includes('激活'));
 
     // 添加配置：委托点击 [data-add] → 弹窗 → 保存
     h.get('content').events.click({ target: { closest: (sel) => (sel === '[data-add]' ? { getAttribute: () => 'llm' } : null) } });

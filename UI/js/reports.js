@@ -16,10 +16,10 @@
     return (i18n && i18n.t) ? i18n.t(k) : k;
   }
 
-  function typeLabel(type) { return type === 'images' ? '商品图片' : type === 'unified' ? '统一扫描' : type === 'exact' ? t('Exact') : t('Search'); }
+  function typeLabel(type) { return type === 'images' ? t('Product Images') : type === 'unified' ? t('Unified Scan') : type === 'exact' ? t('Exact') : t('Search'); }
   function typeBadge(type) {
-    if (type === 'images') return '<span class="tag"><i class="ic ic-sm" data-lucide="images"></i> 商品图片</span>';
-    if (type === 'unified') return '<span class="tag"><i class="ic ic-sm" data-lucide="layers"></i> 统一扫描</span>';
+    if (type === 'images') return '<span class="tag"><i class="ic ic-sm" data-lucide="images"></i> ' + t('Product Images') + '</span>';
+    if (type === 'unified') return '<span class="tag"><i class="ic ic-sm" data-lucide="layers"></i> ' + t('Unified Scan') + '</span>';
     return type === 'exact'
       ? '<span class="tag"><i class="ic ic-sm" data-lucide="link-2"></i> ' + t('Exact') + '</span>'
       : '<span class="tag"><i class="ic ic-sm" data-lucide="search"></i> ' + t('Search') + '</span>';
@@ -38,8 +38,8 @@
   }
 
   function targetCell(r) {
-    if (r.type === 'images') return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.productName || r.target || '上传商品图片') + '</span><span class="cell-sub">' + ui.esc(r.id) + '</span></div>';
-    if (r.type === 'unified') return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.productName || r.target || '统一扫描') + '</span><span class="cell-sub mono truncate" style="max-width:280px;display:inline-block">' + ui.esc(r.target || '') + '</span></div>';
+    if (r.type === 'images') return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.productName || r.target || t('Uploaded product images')) + '</span><span class="cell-sub">' + ui.esc(r.id) + '</span></div>';
+    if (r.type === 'unified') return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.productName || r.target || t('Unified Scan')) + '</span><span class="cell-sub mono truncate" style="max-width:280px;display:inline-block">' + ui.esc(r.target || '') + '</span></div>';
     if (r.type === 'exact') {
       /* 优先商品名；抽取失败（无名称）时退回显示链接；长 URL 单行截断防止撑破表格 */
       var label = r.productName || r.target || '—';
@@ -65,7 +65,7 @@
           '<td>' + typeBadge(r.type) + '</td>' +
           '<td>' + targetCell(r) + '</td>' +
           '<td>' + (r.platform ? ui.esc(r.platform) : '<span class="tiny">\u2014</span>') + '</td>' +
-          '<td>' + ui.statusBadge(r.status) + ((r.type === 'images' || r.type === 'unified') && (!r.coverage || r.coverage.complete !== true) ? '<br><span class="badge badge-warning mt-2">审查不完整</span>' : '') + '</td>' +
+          '<td>' + ui.statusBadge(r.status) + ((r.type === 'images' || r.type === 'unified') && (!r.coverage || r.coverage.complete !== true) ? '<br><span class="badge badge-warning mt-2">' + t('Review incomplete') + '</span>' : '') + '</td>' +
           '<td class="mono num">' + ui.fmtTime(r.createdAt) + '</td>' +
           '<td class="num">' + (r.productCount || 0) + '</td>' +
           '<td class="num">' + (r.completedCount || 0) + '</td>' +
@@ -87,7 +87,7 @@
       state.all = (await reports.getReports()) || [];
       render();
     } catch (err) {
-      el('table').innerHTML = '<div class="empty" role="alert"><span>报告加载失败：' + ui.esc(err.message) + '</span><button class="btn btn-secondary" id="reload-reports">重试</button></div>';
+      el('table').innerHTML = '<div class="empty" role="alert"><span>' + t('Failed to load reports') + ': ' + ui.esc(err.message) + '</span><button class="btn btn-secondary" id="reload-reports">' + t('Retry') + '</button></div>';
       el('reload-reports').addEventListener('click', load);
     }
   }
@@ -97,7 +97,7 @@
       await reports.deleteReport(id);
       ui.toast(t('Report deleted'));
       await load();
-    } catch (err) { ui.toast('删除失败：' + err.message); }
+    } catch (err) { ui.toast(t('Delete failed') + ': ' + err.message); }
   }
 
   function init() {

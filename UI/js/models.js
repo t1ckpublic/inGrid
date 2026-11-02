@@ -62,7 +62,7 @@
       render();
       ui.toast(t('Settings saved'));
     }).catch(function (err) {
-      ui.toast('保存失败：' + err.message);
+      ui.toast(t('Save failed: ') + err.message);
       return load();
     });
   }
@@ -75,12 +75,12 @@
       state.pool = pool;
       ready = true;
       render();
-    }).catch(function (err) { note('设置加载失败：' + err.message); });
+    }).catch(function (err) { note(t('Failed to load settings: ') + err.message); });
   }
 
   function refreshPool() {
     return svc.poolStatus().then(function (p) { state.pool = p; render(); })
-      .catch(function (e) { ui.toast('状态刷新失败：' + e.message); });
+      .catch(function (e) { ui.toast(t('Failed to refresh status: ') + e.message); });
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -189,7 +189,7 @@
     return svc.poolReset({ profileId: id }).then(function () {
       ui.toast(t('Status reset'));
       return refreshPool();
-    }).catch(function (e) { ui.toast('恢复失败：' + e.message); });
+    }).catch(function (e) { ui.toast(t('Restore failed: ') + e.message); });
   }
 
   function removeProfile(kind, id) {
@@ -205,7 +205,7 @@
   function testOne(kind, id, btn) {
     var p = findProfile(kind, id);
     if (!p) return;
-    if (kind === 'vision' && !window.confirm('将向当前视觉 API 发送程序生成的测试图片，可能产生模型费用。是否继续？')) return;
+    if (kind === 'vision' && !window.confirm(t('This will send a program-generated test image to the current vision API and may incur model charges. Continue?'))) return;
     // apiKey 为脱敏串时后端会回退到已存密钥，前端无需持有明文
     runTest(kind, btn, { profileId: p.id, provider: p.provider, baseUrl: p.baseUrl, model: p.model, apiKey: p.apiKey }, null);
   }
@@ -215,13 +215,13 @@
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> ' + t('Testing…'); }
     if (resultEl) resultEl.textContent = t('Testing…');
     return svc.testConnection(kind, config).then(function (res) {
-      if (!res) throw new Error('测试接口未返回结果。');
-      var msg = (res.ok ? '成功：' : '失败：') + res.message + (res.latencyMs != null ? ' (' + res.latencyMs + 'ms)' : '');
+      if (!res) throw new Error(t('Test API returned no result.'));
+      var msg = (res.ok ? t('Success: ') : t('Failed: ')) + res.message + (res.latencyMs != null ? ' (' + res.latencyMs + 'ms)' : '');
       if (resultEl) resultEl.textContent = msg;
       ui.toast(kind.toUpperCase() + ': ' + msg);
     }).catch(function (err) {
-      if (resultEl) resultEl.textContent = '测试失败：' + err.message;
-      ui.toast('测试失败：' + err.message);
+      if (resultEl) resultEl.textContent = t('Test failed: ') + err.message;
+      ui.toast(t('Test failed: ') + err.message);
     }).finally(function () {
       if (btn) { btn.disabled = false; btn.innerHTML = orig; ui.refreshIcons(); }
     });
@@ -345,7 +345,7 @@
 
     function renderMenu() {
       if (!fetched.length) {
-        menu.innerHTML = '<div class="model-combo-empty">先点「获取模型列表」再选择</div>';
+        menu.innerHTML = '<div class="model-combo-empty">' + esc(t('Click "Fetch models" first, then select')) + '</div>';
         return;
       }
       menu.innerHTML = fetched.map(function (m) {
@@ -394,14 +394,14 @@
           setResult(fetched.length ? t('Model list fetched') + ' (' + fetched.length + ')' : t('No models returned by the provider'));
           if (fetched.length) setMenuOpen(true); // 拉取成功即展开，直接可点选
         } else {
-          setResult('获取失败：' + ((res && res.message) || '未知错误'));
+          setResult(t('Fetch failed: ') + ((res && res.message) || t('Unknown error')));
         }
-      }).catch(function (e) { setResult('获取失败：' + e.message); })
+      }).catch(function (e) { setResult(t('Fetch failed: ') + e.message); })
         .finally(function () { btn.disabled = false; });
     });
 
     q('pf-test').addEventListener('click', function () {
-      if (kind === 'vision' && !window.confirm('将向当前视觉 API 发送程序生成的测试图片，可能产生模型费用。是否继续？')) return;
+      if (kind === 'vision' && !window.confirm(t('This will send a program-generated test image to the current vision API and may incur model charges. Continue?'))) return;
       runTest(kind, q('pf-test'), readCfg(), q('pf-result'));
     });
 

@@ -15,6 +15,11 @@
   var error = document.getElementById('login-error');
   var submit = document.getElementById('login-submit');
 
+  function t(k) {
+    var i18n = window.CP && window.CP.i18n;
+    return (i18n && i18n.t) ? i18n.t(k) : k;
+  }
+
   function nextUrl() {
     try {
       var next = new URLSearchParams(window.location.search).get('next');
@@ -43,7 +48,7 @@
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) {
-          error.textContent = typeof data.detail === 'string' ? data.detail : '登录失败，请重试';
+          error.textContent = typeof data.detail === 'string' ? data.detail : t('Sign-in failed, please try again');
           error.classList.remove('hidden');
           submit.disabled = false;
           return;
@@ -51,7 +56,7 @@
         window.location.replace(nextUrl());
       });
     }).catch(function () {
-      error.textContent = '网络错误，请稍后重试';
+      error.textContent = t('Network error, please try again later');
       error.classList.remove('hidden');
       submit.disabled = false;
     });

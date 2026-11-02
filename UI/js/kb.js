@@ -169,7 +169,7 @@
       '<div class="field"><input class="input" id="up-file" type="file" accept=".pdf,.txt,.md,.docx"></div>' +
       '<div class="form-grid">' +
       '<div class="field"><label class="label">' + esc(t('Regulation name')) + '</label><input class="input" id="up-title"></div>' +
-      '<div class="field"><label class="label">' + esc(t('Source')) + '</label><input class="input" id="up-source" placeholder="e.g. 全国人大 / EUR-Lex"></div>' +
+      '<div class="field"><label class="label">' + esc(t('Source')) + '</label><input class="input" id="up-source" placeholder="' + esc(t('e.g. national legislature / EUR-Lex')) + '"></div>' +
       '<div class="field"><label class="label">' + esc(t('Market')) + '</label><input class="input" id="up-market" placeholder="e.g. EU / US / CN"></div>' +
       '<div class="field"><label class="label">' + esc(t('Language')) + '</label><input class="input" id="up-language" placeholder="e.g. zh / en / de"></div>' +
       '<div class="field"><label class="label">' + esc(t('Publish date')) + '</label><input class="input" id="up-publish" type="date"></div>' +

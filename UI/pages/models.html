@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Models · inGrid</title>
+    <title data-i18n="Models · inGrid">Models · inGrid</title>
     <link rel="icon" type="image/png" href="../img/icon-black.png" media="(prefers-color-scheme: light)">
     <link rel="icon" type="image/png" href="../img/icon-white.png" media="(prefers-color-scheme: dark)">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css">
@@ -111,7 +111,7 @@
       <div class="content">
         <div class="page-head">
           <h1 data-i18n="Model Configuration">Model Configuration</h1>
-          <span data-i18n="Independent configuration for the text model, vision model and OCR engine used by scans">扫描使用的文本模型、视觉模型与 OCR 引擎的独立配置</span>
+          <span data-i18n="Independent configuration for the text model, vision model and OCR engine used by scans">Independent configuration for the text model, vision model and OCR engine used by scans</span>
         </div>
 
         <div class="card">
@@ -119,7 +119,7 @@
             <div class="stack">
               <span class="meta" data-i18n="Model Pool">Model Pool</span>
               <span class="section-title" data-i18n="Failover polling">Failover polling</span>
-              <span class="subtitle" data-i18n="Multiple configurations of the same type are tried in order with automatic failover">同类型的多条配置会按优先级依次尝试，失败自动切换下一条</span>
+              <span class="subtitle" data-i18n="Multiple configurations of the same type are tried in order with automatic failover">Multiple configurations of the same type are tried in order with automatic failover</span>
             </div>
             <div class="flex items-center gap-3">
               <span class="badge badge-pending" id="pool-state"></span>
@@ -139,9 +139,9 @@
             <div class="stack">
               <span class="meta" data-i18n="Language Model">Language Model</span>
               <span class="section-title" data-i18n="LLM Provider">LLM Provider</span>
-              <span class="subtitle" data-i18n="Model used for compliance analysis of product listings.">用于商品 listing 合规分析的模型。</span>
+              <span class="subtitle" data-i18n="Model used for compliance analysis of product listings.">Model used for compliance analysis of product listings.</span>
             </div>
-            <button type="button" class="btn btn-secondary" data-add="llm"><i class="ic" data-lucide="plus"></i> <span data-i18n="Add configuration">添加配置</span></button>
+            <button type="button" class="btn btn-secondary" data-add="llm"><i class="ic" data-lucide="plus"></i> <span data-i18n="Add configuration">Add configuration</span></button>
           </div>
           <hr class="hr">
           <div class="stack" id="llm-profiles"></div>
@@ -152,9 +152,9 @@
             <div class="stack">
               <span class="meta" data-i18n="Vision Model">Vision Model</span>
               <span class="section-title" data-i18n="Vision Provider">Vision Provider</span>
-              <span class="subtitle" data-i18n="Used only for image review of uploaded photos; supports OpenAI-compatible multimodal input.">仅用于上传图片的画面审查，接口需支持 OpenAI-compatible 多模态图片输入。</span>
+              <span class="subtitle" data-i18n="Used only for image review of uploaded photos; supports OpenAI-compatible multimodal input.">Used only for image review of uploaded photos; supports OpenAI-compatible multimodal input.</span>
             </div>
-            <button type="button" class="btn btn-secondary" data-add="vision"><i class="ic" data-lucide="plus"></i> <span data-i18n="Add configuration">添加配置</span></button>
+            <button type="button" class="btn btn-secondary" data-add="vision"><i class="ic" data-lucide="plus"></i> <span data-i18n="Add configuration">Add configuration</span></button>
           </div>
           <hr class="hr">
           <div class="stack" id="vision-profiles"></div>
@@ -165,17 +165,17 @@
             <div class="stack">
               <span class="meta" data-i18n="Optical Character Recognition">Optical Character Recognition</span>
               <span class="section-title" data-i18n="OCR Provider">OCR Provider</span>
-              <span class="subtitle" data-i18n="Engine used to extract text from product images.">用于从商品图片中提取文字的引擎。</span>
+              <span class="subtitle" data-i18n="Engine used to extract text from product images.">Engine used to extract text from product images.</span>
             </div>
-            <button type="button" class="btn btn-secondary" data-add="ocr"><i class="ic" data-lucide="plus"></i> <span data-i18n="Add configuration">添加配置</span></button>
+            <button type="button" class="btn btn-secondary" data-add="ocr"><i class="ic" data-lucide="plus"></i> <span data-i18n="Add configuration">Add configuration</span></button>
           </div>
           <hr class="hr">
           <div class="stack" id="ocr-profiles"></div>
         </div>
 
         <div class="flex items-center justify-between">
-          <span class="tiny" id="models-note" data-i18n="Changes are saved automatically.">改动会立即保存。</span>
-          <button type="button" class="btn btn-secondary" id="pool-refresh"><i class="ic" data-lucide="refresh-cw"></i> <span data-i18n="Refresh status">刷新状态</span></button>
+          <span class="tiny" id="models-note" data-i18n="Changes are saved automatically.">Changes are saved automatically.</span>
+          <button type="button" class="btn btn-secondary" id="pool-refresh"><i class="ic" data-lucide="refresh-cw"></i> <span data-i18n="Refresh status">Refresh status</span></button>
         </div>
       </div>
     </main>

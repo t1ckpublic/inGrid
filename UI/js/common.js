@@ -245,7 +245,7 @@
   /* 项目与报告同源（后端 /api/reports 与 /api/scans 返回同一份记录），只取一次避免重复条目 */
   function gsearchRecordRows(list) {
     return (list || []).map(function (r) {
-      var typeLabel = r.type === 'images' ? '商品图片' : r.type === 'unified' ? '统一扫描'
+      var typeLabel = r.type === 'images' ? t('Product Images') : r.type === 'unified' ? t('Unified Scan')
         : r.type === 'exact' ? t('Exact') : t('Search');
       var sub = [typeLabel, r.platform, GSEARCH_STATUS[r.status] ? t(GSEARCH_STATUS[r.status]) : r.status,
         r.findingCount ? r.findingCount + ' ' + t('Findings') : '', r.id].filter(Boolean).join(' \u00b7 ');

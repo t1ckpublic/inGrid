@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>New Scan · inGrid</title>
+    <title data-i18n="New Scan · inGrid">New Scan · inGrid</title>
     <link rel="icon" type="image/png" href="../img/icon-black.png" media="(prefers-color-scheme: light)">
     <link rel="icon" type="image/png" href="../img/icon-white.png" media="(prefers-color-scheme: dark)">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css">
@@ -100,27 +100,27 @@
         <div class="card" id="extension-card">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">Browser Extension</span>
-              <span class="section-title">浏览器扩展 · 商品页直送</span>
-              <span class="subtitle">部分平台需登录且有反爬保护，后端无法直接抓取。安装扩展后，在商品页点击左侧「直送」按钮，扩展先自动滚动整页触发懒加载，再把页面源码直送后端；后端从页面源码提取商品图片，按当前配置的模型审查（配了视觉模型 → 图片视觉审查 + OCR 图片文字送语言模型；只有语言模型 → OCR 图片文字送语言模型；未配置模型 → 内置规则匹配）。</span>
+              <span class="meta" data-i18n="Browser Extension">Browser Extension</span>
+              <span class="section-title" data-i18n="Browser Extension · Direct product-page submission">Browser Extension · Direct product-page submission</span>
+              <span class="subtitle" data-i18n="Some platforms require login and have anti-scraping protection, so the backend cannot fetch them directly. With the extension installed, click the &quot;Submit&quot; button on a product page: the extension scrolls the full page to trigger lazy loading, then submits the page source to the backend. The backend extracts product images from the page source and reviews them with the currently configured models (vision model → visual review + OCR text to the language model; language model only → OCR text to the language model; no model → built-in rule matching).">Some platforms require login and have anti-scraping protection, so the backend cannot fetch them directly. With the extension installed, click the "Submit" button on a product page: the extension scrolls the full page to trigger lazy loading, then submits the page source to the backend. The backend extracts product images from the page source and reviews them with the currently configured models (vision model → visual review + OCR text to the language model; language model only → OCR text to the language model; no model → built-in rule matching).</span>
             </div>
-            <span class="badge badge-sevinfo" id="ext-status">检测中…</span>
+            <span class="badge badge-sevinfo" id="ext-status" data-i18n="Detecting…">Detecting…</span>
           </div>
           <hr class="hr">
           <div id="ext-installed" class="stack hidden">
-            <div class="evidence">扩展已安装（v<span id="ext-version"></span>）。打开任意商品详情页，点击页面左侧的「直送」按钮送审：扩展先滚动加载整页再直送页面源码，后端按当前已配置的模型自动决定审查方式（页面图片视觉+文字双重审查 / 页面图片文字审查 / 内置规则匹配）；滚动加载中可点「终止」按当前已加载内容提前提交（避免底部无限加载的推荐商品）；进度在「项目」页跟踪。</div>
+            <div class="evidence"><span data-i18n="Extension installed (v">Extension installed (v</span><span id="ext-version"></span><span data-i18n="). Open any product detail page and click the &quot;Submit&quot; button on the left to send it for review: the extension scrolls and loads the full page before submitting the page source; the backend chooses the review path from the configured models (visual + text dual review / image-text review / built-in rule matching). During scroll-loading you can click &quot;Abort&quot; to submit what has loaded so far (avoids endlessly loading recommended items at the bottom); track progress on the Projects page.">). Open any product detail page and click the "Submit" button on the left to send it for review: the extension scrolls and loads the full page before submitting the page source; the backend chooses the review path from the configured models (visual + text dual review / image-text review / built-in rule matching). During scroll-loading you can click "Abort" to submit what has loaded so far (avoids endlessly loading recommended items at the bottom); track progress on the Projects page.</span></div>
             <div>
-              <a class="btn btn-secondary btn-sm" href="/extension.zip" download><i class="ic" data-lucide="download"></i> 重新下载扩展</a>
+              <a class="btn btn-secondary btn-sm" href="/extension.zip" download><i class="ic" data-lucide="download"></i> <span data-i18n="Re-download extension">Re-download extension</span></a>
             </div>
           </div>
           <div id="ext-not-installed" class="stack hidden">
-            <div class="evidence">未检测到扩展。下载后按以下步骤安装：</div>
-            <div class="code">1. 下载并解压 extension.zip
-2. Chrome 地址栏打开 chrome://extensions，开启右上角「开发者模式」
-3. 点「加载已解压的扩展程序」，选择解压后的文件夹
-4. 回到本页，状态将自动变为「已安装」</div>
+            <div class="evidence" data-i18n="Extension not detected. Install it with the steps below:">Extension not detected. Install it with the steps below:</div>
+            <div class="code" data-i18n="1. Download and unzip extension.zip&#10;2. Open chrome://extensions in Chrome and enable &quot;Developer mode&quot; (top right)&#10;3. Click &quot;Load unpacked&quot; and select the unzipped folder&#10;4. Back on this page, the status switches to &quot;Installed&quot; automatically">1. Download and unzip extension.zip
+2. Open chrome://extensions in Chrome and enable "Developer mode" (top right)
+3. Click "Load unpacked" and select the unzipped folder
+4. Back on this page, the status switches to "Installed" automatically</div>
             <div>
-              <a class="btn btn-primary" href="/extension.zip" download><i class="ic" data-lucide="download"></i> 下载扩展</a>
+              <a class="btn btn-primary" href="/extension.zip" download><i class="ic" data-lucide="download"></i> <span data-i18n="Download extension">Download extension</span></a>
             </div>
           </div>
         </div>
@@ -129,7 +129,7 @@
           <div class="card-head">
             <div class="stack">
               <span class="meta" data-i18n="Quick Review">Quick Review</span>
-              <span class="section-title">文本直审 · 敏感词与合规快检</span>
+              <span class="section-title" data-i18n="Quick Review · Sensitive-word &amp; compliance check">Quick Review · Sensitive-word &amp; compliance check</span>
               <span class="subtitle" data-i18n="Paste a title / bullets / description / ad copy (any language) and run the rule engine + optional LLM/RAG review instantly.">Paste a title / bullets / description / ad copy (any language) and run the rule engine + optional LLM/RAG review instantly.</span>
             </div>
           </div>
@@ -137,8 +137,8 @@
           <form id="form-review" class="stack">
             <div class="form-grid">
               <div class="field full">
-                <label class="label" for="review-text">待审查文案 <span class="req">*</span></label>
-                <textarea class="textarea" id="review-text" placeholder="e.g. BEST #1 wireless charger, cures insomnia, FDA approved, 最好用第一名…"></textarea>
+                <label class="label" for="review-text"><span data-i18n="Content to review">Content to review</span> <span class="req">*</span></label>
+                <textarea class="textarea" id="review-text" data-i18n-ph="e.g. BEST #1 wireless charger, cures insomnia, FDA approved, 最好用第一名…" placeholder="e.g. BEST #1 wireless charger, cures insomnia, FDA approved, 最好用第一名…"></textarea>
               </div>
               <div class="field">
                 <label class="label" for="review-platform" data-i18n="Platform">Platform</label>
@@ -155,34 +155,34 @@
         <section class="card" id="image-review" aria-labelledby="image-review-title">
           <div class="card-head">
             <div class="stack">
-              <span class="meta">Image Review</span>
-              <h2 class="section-title" id="image-review-title" style="margin:0">商品图片审查 · 文字与画面风险</h2>
-              <span class="subtitle">同一批图片作为一个商品，提取图片文字并使用独立视觉模型审查画面；未配置或检查失败会明确标记未完整审查。</span>
+              <span class="meta" data-i18n="Image Review">Image Review</span>
+              <h2 class="section-title" id="image-review-title" style="margin:0" data-i18n="Product Image Review · text and visual risks">Product Image Review · text and visual risks</h2>
+              <span class="subtitle" data-i18n="A batch of images is reviewed as one product: image text is extracted and an independent vision model reviews the visuals; missing configuration or failed checks are explicitly marked as incompletely reviewed.">A batch of images is reviewed as one product: image text is extracted and an independent vision model reviews the visuals; missing configuration or failed checks are explicitly marked as incompletely reviewed.</span>
             </div>
-            <a class="btn btn-sm btn-secondary" href="models.html#vision-settings">配置视觉模型</a>
+            <a class="btn btn-sm btn-secondary" href="models.html#vision-settings" data-i18n="Configure vision model">Configure vision model</a>
           </div>
           <hr class="hr">
           <form id="form-images" class="stack">
             <fieldset id="image-fields" class="image-fields stack">
               <div class="field">
-                <label class="label" for="image-files">商品图片 <span class="req">*</span></label>
+                <label class="label" for="image-files"><span data-i18n="Product images">Product images</span> <span class="req">*</span></label>
                 <div id="image-dropzone" class="image-dropzone">
                   <i class="ic ic-lg" data-lucide="images" aria-hidden="true"></i>
-                  <span>拖放图片到这里，或使用下方文件选择器</span>
+                  <span data-i18n="Drag &amp; drop images here, or use the file picker below">Drag &amp; drop images here, or use the file picker below</span>
                   <input id="image-files" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-describedby="image-limits image-error">
-                  <span id="image-limits" class="hint">1–8 张 JPEG / PNG / WebP；每张 ≤ 8 MiB，合计 ≤ 32 MiB，每张 ≤ 20MP。不接受动画或 SVG；真实格式由服务器复核。</span>
+                  <span id="image-limits" class="hint" data-i18n="1–8 JPEG / PNG / WebP images; each ≤ 8 MiB, total ≤ 32 MiB, each ≤ 20MP. No animations or SVG; real format is verified by the server.">1–8 JPEG / PNG / WebP images; each ≤ 8 MiB, total ≤ 32 MiB, each ≤ 20MP. No animations or SVG; real format is verified by the server.</span>
                 </div>
                 <p id="image-error" class="image-error hidden" role="alert"></p>
                 <div id="image-previews" class="image-previews" aria-live="polite"></div>
-                <span id="image-count" class="hint">尚未选择图片</span>
+                <span id="image-count" class="hint" data-i18n="No images selected yet">No images selected yet</span>
               </div>
               <div class="form-grid">
-                <div class="field"><label class="label" for="image-product-name">商品名称（可选）</label><input class="input" id="image-product-name" maxlength="300" autocomplete="off"></div>
-                <div class="field"><label class="label" for="image-brand">品牌（可选）</label><input class="input" id="image-brand" maxlength="200" autocomplete="off"></div>
-                <div class="field full"><label class="label" for="image-description">补充描述（可选）</label><textarea class="textarea" id="image-description" maxlength="10000" placeholder="补充商品用途、材质、目标市场或需要重点关注的内容"></textarea></div>
-                <div class="field"><label class="label" for="image-platform">平台（可选）</label><select class="select" id="image-platform"></select></div>
+                <div class="field"><label class="label" for="image-product-name" data-i18n="Product name (optional)">Product name (optional)</label><input class="input" id="image-product-name" maxlength="300" autocomplete="off"></div>
+                <div class="field"><label class="label" for="image-brand" data-i18n="Brand (optional)">Brand (optional)</label><input class="input" id="image-brand" maxlength="200" autocomplete="off"></div>
+                <div class="field full"><label class="label" for="image-description" data-i18n="Additional description (optional)">Additional description (optional)</label><textarea class="textarea" id="image-description" maxlength="10000" data-i18n-ph="Add usage, material, target market or anything needing special attention" placeholder="Add usage, material, target market or anything needing special attention"></textarea></div>
+                <div class="field"><label class="label" for="image-platform" data-i18n="Platform (optional)">Platform (optional)</label><select class="select" id="image-platform"></select></div>
               </div>
-              <div><button type="submit" class="btn btn-primary" id="btn-images" disabled><i class="ic" data-lucide="scan-eye"></i> 开始图片审查</button></div>
+              <div><button type="submit" class="btn btn-primary" id="btn-images" disabled><i class="ic" data-lucide="scan-eye"></i> <span data-i18n="Start Image Review">Start Image Review</span></button></div>
             </fieldset>
           </form>
           <div id="image-result" class="stack mt-3 hidden" aria-live="polite" role="status"></div>

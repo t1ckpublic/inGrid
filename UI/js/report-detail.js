@@ -29,8 +29,8 @@
       '<div class="kv">' +
       '  <div class="kv-item"><span class="kv-key">' + t('Regulation') + '</span><span class="kv-val">' + ui.esc(f.regulation) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Source') + '</span><span class="kv-val mono">' + ui.esc(f.source) + '</span></div>' +
-      (f.imageId ? '  <div class="kv-item"><span class="kv-key">来源图片</span><span class="kv-val mono">' + ui.esc(f.imageId) + '</span></div>' : '') +
-      (f.source === 'vision' ? '  <div class="kv-item"><span class="kv-key">证据核实</span><span class="kv-val">画面风险提示，需人工复核</span></div>' : '') +
+      (f.imageId ? '  <div class="kv-item"><span class="kv-key">' + t('Source Image') + '</span><span class="kv-val mono">' + ui.esc(f.imageId) + '</span></div>' : '') +
+      (f.source === 'vision' ? '  <div class="kv-item"><span class="kv-key">' + t('Evidence Check') + '</span><span class="kv-val">' + t('Visual risk flagged — human review required') + '</span></div>' : '') +
       '  <div class="kv-item full"><span class="kv-key">' + t('Recommendation') + '</span><span class="kv-val">' + ui.esc(f.recommendation) + '</span></div>' +
       '</div>' +
       '</div>';
@@ -44,9 +44,9 @@
     if (lr.status === 'matched' && lr.matched && lr.matched.length) {
       val = lr.matched.map(function (m) { return ui.esc(m.name) + ' <span class="meta">v' + m.version + '</span>'; }).join('、');
     } else {
-      val = ui.esc(lr.reason || '使用默认配置');
+      val = ui.esc(lr.reason || t('Default configuration'));
     }
-    return '<div class="kv-item full"><span class="kv-key">LLM 输入规则</span><span class="kv-val">' + val + '</span></div>';
+    return '<div class="kv-item full"><span class="kv-key">' + t('LLM Input Rules') + '</span><span class="kv-val">' + val + '</span></div>';
   }
 
   function renderFindings(findings) {
@@ -329,22 +329,22 @@
       var url = imageUrl(p, file);
       var vision = (p.vision || []).filter(function (v) { return v.imageId === id; })[0];
       var ocr = (p.ocr || []).filter(function (o) { return o.imageId === id; })[0];
-      var statusLabels = { completed: '已完成', failed: '失败', not_configured: '未配置', pending: '等待中', running: '审查中', skipped: '未执行' };
-      function statusText(item) { return item ? (statusLabels[item.status] || item.status || '状态未知') : '未执行 / 未记录'; }
-      return '<figure class="image-evidence"><a class="thumb" href="' + ui.esc(url) + '" target="_blank" rel="noopener"><img src="' + ui.esc(url) + '" alt="' + id + ' 商品原图" loading="lazy" style="width:100%;height:100%;object-fit:contain"></a>' +
-        '<figcaption><b>' + id + '</b> · <a class="link" href="' + ui.esc(url) + '" target="_blank" rel="noopener">查看原图</a></figcaption>' +
-        '<span class="badge ' + (vision && vision.status === 'completed' ? 'badge-info' : 'badge-warning') + '">画面审查：' + ui.esc(statusText(vision)) + '</span>' +
+      var statusLabels = { completed: t('Completed'), failed: t('Failed'), not_configured: t('Not configured'), pending: t('Pending'), running: t('Under review'), skipped: t('Skipped') };
+      function statusText(item) { return item ? (statusLabels[item.status] || item.status || t('Unknown status')) : t('Not run / not recorded'); }
+      return '<figure class="image-evidence"><a class="thumb" href="' + ui.esc(url) + '" target="_blank" rel="noopener"><img src="' + ui.esc(url) + '" alt="' + id + ' ' + t('product image') + '" loading="lazy" style="width:100%;height:100%;object-fit:contain"></a>' +
+        '<figcaption><b>' + id + '</b> · <a class="link" href="' + ui.esc(url) + '" target="_blank" rel="noopener">' + t('View original') + '</a></figcaption>' +
+        '<span class="badge ' + (vision && vision.status === 'completed' ? 'badge-info' : 'badge-warning') + '">' + t('Visual review: ') + ui.esc(statusText(vision)) + '</span>' +
         (vision && vision.message ? '<p class="hint">' + ui.esc(vision.message) + '</p>' : '') +
-        '<span class="hint">OCR：' + ui.esc(statusText(ocr)) + '</span>' +
+        '<span class="hint">' + t('OCR: ') + ui.esc(statusText(ocr)) + '</span>' +
         (ocr && ocr.message ? '<p class="hint">' + ui.esc(ocr.message) + '</p>' : '') +
-        '<div class="code">' + ui.esc(ocr && ocr.text ? ocr.text : ocr && ocr.status === 'completed' ? '未识别到可读文字；不代表画面没有风险。' : '尚无可用 OCR 结果。') + '</div></figure>';
+        '<div class="code">' + ui.esc(ocr && ocr.text ? ocr.text : ocr && ocr.status === 'completed' ? t('No readable text recognized; this does not mean the image is risk-free.') : t('No OCR result available yet.')) + '</div></figure>';
     }).join('') + '</div>';
   }
 
   function renderImageFindings(findings, complete) {
     if (findings.length) return renderFindings(findings);
     return '<div class="empty"><i class="ic ic-lg" data-lucide="info"></i><span>' +
-      (complete ? '已执行的检查中未记录风险；不等同于法律合规鉴定或授权已核实。' : '当前没有风险发现记录，但审查未完整完成，不能据此判定通过。') + '</span></div>';
+      (complete ? t('No risks recorded in the checks performed; not equivalent to legal compliance certification or verified authorization.') : t('No findings recorded, but the review was not completed — do not treat as a pass.')) + '</span></div>';
   }
 
   function renderImageReport(detail) {
@@ -352,30 +352,30 @@
     var coverage = task.coverage || {};
     var complete = imageReviewComplete(detail);
     var findings = detail.findings || [];
-    var html = '<section class="card image-coverage"><div class="card-head"><div class="stack"><span class="meta">商品图片审查</span>' +
-      '<h2 class="section-title" style="margin:0">' + ui.esc(task.productName || task.target || '上传商品图片') + '</h2></div>' +
+    var html = '<section class="card image-coverage"><div class="card-head"><div class="stack"><span class="meta">' + t('Product Image Review') + '</span>' +
+      '<h2 class="section-title" style="margin:0">' + ui.esc(task.productName || task.target || t('Uploaded product images')) + '</h2></div>' +
       '<div class="summary-strip">' + ui.statusBadge(task.status) + '<span class="badge ' + (complete ? 'badge-info' : 'badge-warning') + '">' +
-      (complete ? '配置的审查流程已完成' : '审查不完整 · 不可判定通过') + '</span></div></div><hr class="hr">' +
-      '<div class="kv"><div class="kv-item"><span class="kv-key">实际审查路径</span><span class="kv-val">' + ui.esc(coverage.path || '未记录') + '</span></div>' +
-      '<div class="kv-item"><span class="kv-key">平台</span><span class="kv-val">' + ui.esc(task.platform || '未指定') + '</span></div>' +
+      (complete ? t('Configured review pipeline completed') : t('Review incomplete · cannot be judged as passed')) + '</span></div></div><hr class="hr">' +
+      '<div class="kv"><div class="kv-item"><span class="kv-key">' + t('Actual review path') + '</span><span class="kv-val">' + ui.esc(coverage.path || t('Not recorded')) + '</span></div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(task.platform || t('Unspecified')) + '</span></div>' +
       llmRulesRow(task) +
-      '<div class="kv-item"><span class="kv-key">已执行检查</span>' + coverageList(coverage.checked, '尚未记录已执行检查') + '</div>' +
-      '<div class="kv-item"><span class="kv-key">未覆盖检查</span>' + coverageList(coverage.not_checked, '以实际覆盖记录为准') + '</div></div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Checks performed') + '</span>' + coverageList(coverage.checked, t('No performed checks recorded yet')) + '</div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Checks not covered') + '</span>' + coverageList(coverage.not_checked, t('Subject to actual coverage records')) + '</div></div>' +
       (task.error ? '<p class="image-error">' + ui.esc(task.error) + '</p>' : '') +
-      '<h3 class="section-h mt-3">警告与失败说明</h3>' + coverageList(coverage.warnings, '没有额外警告记录；仍须阅读未覆盖范围。') +
-      '<p class="hint">AI 风险提示不等同法律鉴定。本工具未接入专利/商标数据库进行图像比对，未核实授权或认证；图片上的授权自述不属于核实证据。</p></section>';
+      '<h3 class="section-h mt-3">' + t('Warnings and failure notes') + '</h3>' + coverageList(coverage.warnings, t('No additional warnings recorded; still read the uncovered scope.')) +
+      '<p class="hint">' + t('AI risk flags are not legal certification. This tool does not compare images against patent/trademark databases, nor verify authorization or certification; self-claimed authorization in images is not verified evidence.') + '</p></section>';
     (detail.products || []).forEach(function (p) {
       var d = p.data || {};
-      html += '<section class="card"><div class="stack"><h2 class="section-title" style="margin:0">' + ui.esc(d.name || p.name || '商品图片') + '</h2>' +
-        '<p class="hint">品牌：' + ui.esc(d.brand || '未填写') + ' · 同批图片作为同一个商品</p>' +
+      html += '<section class="card"><div class="stack"><h2 class="section-title" style="margin:0">' + ui.esc(d.name || p.name || t('Product Images')) + '</h2>' +
+        '<p class="hint">' + t('Brand') + ': ' + ui.esc(d.brand || t('Not provided')) + ' · ' + t('Images in the same batch are reviewed as one product') + '</p>' +
         (d.description ? '<div class="code">' + ui.esc(d.description) + '</div>' : '') + '</div><hr class="hr">' +
-        sectionTitle('images', '原图、逐图画面审查与 OCR') + '<div class="mt-3">' +
-        (imageFiles(p).length ? renderImageEvidence(p) : '<p class="hint">尚无图片记录。</p>') + '</div></section>';
+        sectionTitle('images', t('Original images, per-image visual review and OCR')) + '<div class="mt-3">' +
+        (imageFiles(p).length ? renderImageEvidence(p) : '<p class="hint">' + t('No image records yet.') + '</p>') + '</div></section>';
     });
     var vision = findings.filter(function (f) { return f.source === 'vision'; });
     var text = findings.filter(function (f) { return f.source !== 'vision'; });
-    html += '<section class="stack">' + sectionTitle('scan-eye', '画面风险与整改建议') + renderImageFindings(vision, complete) + '</section>' +
-      '<section class="stack">' + sectionTitle('scan-line', '图片文字 / 商品描述风险与整改建议') + renderImageFindings(text, complete) + '</section>';
+    html += '<section class="stack">' + sectionTitle('scan-eye', t('Visual risks and remediation')) + renderImageFindings(vision, complete) + '</section>' +
+      '<section class="stack">' + sectionTitle('scan-line', t('Image text / product description risks and remediation')) + renderImageFindings(text, complete) + '</section>';
     (detail.products || []).forEach(function (p) { if (p.rewrite) html += renderRewrite(p.rewrite); });
     return html;
   }
@@ -393,33 +393,33 @@
     if (s.status === 'completed') {
       body = '<div class="code">' + ui.esc(s.summary) + '</div>';
       if ((s.keyIssues || []).length) {
-        body += '<h3 class="section-h mt-2">关键问题</h3><ul class="coverage-list">' +
+        body += '<h3 class="section-h mt-2">' + t('Key issues') + '</h3><ul class="coverage-list">' +
           s.keyIssues.map(function (x) { return '<li>' + ui.esc(x) + '</li>'; }).join('') + '</ul>';
       }
       if ((s.actions || []).length) {
-        body += '<h3 class="section-h mt-2">整改行动</h3><ul class="coverage-list">' +
+        body += '<h3 class="section-h mt-2">' + t('Remediation actions') + '</h3><ul class="coverage-list">' +
           s.actions.map(function (x) { return '<li>' + ui.esc(x) + '</li>'; }).join('') + '</ul>';
       }
-      if (s.model) body += '<p class="hint">总结模型：' + ui.esc(s.model) + '</p>';
+      if (s.model) body += '<p class="hint">' + t('Synthesis model: ') + ui.esc(s.model) + '</p>';
     } else if (s.status === 'not_configured') {
-      body = '<p class="hint">未配置语言模型或视觉模型，本次仅使用内置规则库进行文字匹配，没有 AI 综合总结。</p>';
+      body = '<p class="hint">' + t('No language or vision model configured; this run used only built-in rule matching, no AI synthesis.') + '</p>';
     } else {
-      body = '<p class="hint">' + ui.esc(s.message || 'AI 综合总结不可用') + '；下方页面源码与页面图片的审查结果仍然有效，请人工阅读。</p>';
+      body = '<p class="hint">' + ui.esc(s.message || t('AI synthesis unavailable')) + t('; the page-source and page-image review results below remain valid — please review manually.') + '</p>';
     }
     var dedupe = task.duplicatesRemoved
-      ? '<p class="hint">跨来源去重：合并同一问题后移除重复条目 ' + ui.esc(task.duplicatesRemoved) + ' 条。</p>'
+      ? '<p class="hint">' + t('Cross-source dedupe: merged the same issue and removed duplicate entries —') + ' ' + ui.esc(task.duplicatesRemoved) + ' ' + t('item(s).') + '</p>'
       : '';
-    return '<section class="card"><div class="card-head"><div class="stack"><span class="meta">AI 综合总结</span>' +
-      '<h2 class="section-title" style="margin:0">总体风险结论</h2></div></div><hr class="hr">' + body + dedupe + '</section>';
+    return '<section class="card"><div class="card-head"><div class="stack"><span class="meta">' + t('AI Synthesis') + '</span>' +
+      '<h2 class="section-title" style="margin:0">' + t('Overall risk conclusion') + '</h2></div></div><hr class="hr">' + body + dedupe + '</section>';
   }
 
   function renderPartCoverage(p) {
     var cov = (p && p.coverage) || null;
-    if (!cov) return '<p class="hint">未记录本部分覆盖声明。</p>';
+    if (!cov) return '<p class="hint">' + t('No coverage statement recorded for this section.') + '</p>';
     return '<div class="kv">' +
-      '<div class="kv-item"><span class="kv-key">本部分路径</span><span class="kv-val">' + ui.esc(cov.path || '未记录') + '</span></div>' +
-      '<div class="kv-item"><span class="kv-key">已执行检查</span>' + coverageList(cov.checked, '尚未记录已执行检查') + '</div>' +
-      '<div class="kv-item"><span class="kv-key">未覆盖检查</span>' + coverageList(cov.not_checked, '以实际覆盖记录为准') + '</div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Section path') + '</span><span class="kv-val">' + ui.esc(cov.path || t('Not recorded')) + '</span></div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Checks performed') + '</span>' + coverageList(cov.checked, t('No performed checks recorded yet')) + '</div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Checks not covered') + '</span>' + coverageList(cov.not_checked, t('Subject to actual coverage records')) + '</div>' +
       '</div>';
   }
 
@@ -432,21 +432,21 @@
     var coverage = task.coverage || {};
     var html = renderSynthesis(task);
 
-    html += '<section class="card image-coverage"><div class="card-head"><div class="stack"><span class="meta">统一扫描覆盖声明</span>' +
-      '<h2 class="section-title" style="margin:0">' + ui.esc(task.target || '统一扫描') + '</h2></div>' +
+    html += '<section class="card image-coverage"><div class="card-head"><div class="stack"><span class="meta">' + t('Unified Scan Coverage Statement') + '</span>' +
+      '<h2 class="section-title" style="margin:0">' + ui.esc(task.target || t('Unified Scan')) + '</h2></div>' +
       '<div class="summary-strip">' + ui.statusBadge(task.status) +
       '<span class="badge ' + (complete ? 'badge-info' : 'badge-warning') + '">' +
-      (complete ? '配置的审查流程已完成' : '审查不完整 · 不可判定通过') + '</span></div></div><hr class="hr">' +
+      (complete ? t('Configured review pipeline completed') : t('Review incomplete · cannot be judged as passed')) + '</span></div></div><hr class="hr">' +
       '<div class="kv">' +
-      '<div class="kv-item"><span class="kv-key">实际审查路径</span><span class="kv-val">' + ui.esc(coverage.path || '未记录') + '</span></div>' +
-      '<div class="kv-item"><span class="kv-key">平台</span><span class="kv-val">' + ui.esc(task.platform || '未指定') + '</span></div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Actual review path') + '</span><span class="kv-val">' + ui.esc(coverage.path || t('Not recorded')) + '</span></div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(task.platform || t('Unspecified')) + '</span></div>' +
       llmRulesRow(task) +
-      '<div class="kv-item"><span class="kv-key">已执行检查</span>' + coverageList(coverage.checked, '尚未记录已执行检查') + '</div>' +
-      '<div class="kv-item"><span class="kv-key">未覆盖检查</span>' + coverageList(coverage.not_checked, '以实际覆盖记录为准') + '</div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Checks performed') + '</span>' + coverageList(coverage.checked, t('No performed checks recorded yet')) + '</div>' +
+      '<div class="kv-item"><span class="kv-key">' + t('Checks not covered') + '</span>' + coverageList(coverage.not_checked, t('Subject to actual coverage records')) + '</div>' +
       '</div>' +
       (task.error ? '<p class="image-error">' + ui.esc(task.error) + '</p>' : '') +
-      '<h3 class="section-h mt-3">警告与失败说明</h3>' +
-      coverageList(coverage.warnings, '没有额外警告记录；仍须阅读未覆盖范围。') + '</section>';
+      '<h3 class="section-h mt-3">' + t('Warnings and failure notes') + '</h3>' +
+      coverageList(coverage.warnings, t('No additional warnings recorded; still read the uncovered scope.')) + '</section>';
 
     /* 页面源码审查（含页面图片的逐图审查证据） */
     if (page) {
@@ -454,18 +454,18 @@
       var pageFindings = findings.filter(function (f) { return f.productId === page.id; });
       var vision = pageFindings.filter(function (f) { return f.source === 'vision'; });
       var text = pageFindings.filter(function (f) { return f.source !== 'vision'; });
-      html += '<section class="card"><div class="card-head"><div class="stack"><span class="meta">页面源码审查</span>' +
+      html += '<section class="card"><div class="card-head"><div class="stack"><span class="meta">' + t('Page Source Review') + '</span>' +
         '<h2 class="section-title" style="margin:0">' + ui.esc(pd.name || page.name || page.url) + '</h2></div>' +
         '<div class="summary-strip">' + ui.statusBadge(page.status) + ui.riskBadge(page.riskLevel) + '</div></div><hr class="hr">' +
-        '<div class="kv"><div class="kv-item"><span class="kv-key">平台</span><span class="kv-val">' + ui.esc(page.platform || '—') + '</span></div>' +
+        '<div class="kv"><div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(page.platform || '—') + '</span></div>' +
         '<div class="kv-item full"><span class="kv-key">URL</span><span class="kv-val mono">' + ui.esc(page.url) + '</span></div></div>' +
         renderPartCoverage(page) + '</section>';
-      html += '<section class="card"><div class="stack">' + sectionTitle('images', '页面图片与逐图审查') +
-        '<div class="mt-3">' + (imageFiles(page).length ? renderImageEvidence(page) : '<p class="hint">未从页面提取到商品图片。</p>') +
+      html += '<section class="card"><div class="stack">' + sectionTitle('images', t('Page images and per-image review')) +
+        '<div class="mt-3">' + (imageFiles(page).length ? renderImageEvidence(page) : '<p class="hint">' + t('No product images extracted from the page.') + '</p>') +
         '</div></div></section>';
-      html += '<section class="stack">' + sectionTitle('scan-eye', '图片画面风险') +
+      html += '<section class="stack">' + sectionTitle('scan-eye', t('Image visual risks')) +
         renderImageFindings(vision, complete) + '</section>';
-      html += '<section class="stack">' + sectionTitle('shield-alert', '页面文字与图片文字风险') +
+      html += '<section class="stack">' + sectionTitle('shield-alert', t('Page text and image text risks')) +
         renderImageFindings(text, complete) + '</section>';
       if (page.rewrite) html += renderRewrite(page.rewrite);
     }
@@ -509,11 +509,11 @@
       return;
     }
 
-    el('report-view').innerHTML = '<div class="empty" role="status"><span class="spinner"></span><span>正在加载报告…</span></div>';
+    el('report-view').innerHTML = '<div class="empty" role="status"><span class="spinner"></span><span>' + t('Loading report…') + '</span></div>';
     var detail;
     try { detail = await reports.getReportDetail(taskId); }
     catch (err) {
-      el('report-view').innerHTML = '<div class="empty" role="alert"><span>报告加载失败：' + ui.esc(err.message) + '</span><a class="btn btn-secondary" href="">重新加载</a></div>';
+      el('report-view').innerHTML = '<div class="empty" role="alert"><span>' + t('Failed to load report') + ': ' + ui.esc(err.message) + '</span><a class="btn btn-secondary" href="">' + t('Reload') + '</a></div>';
       return;
     }
     if (!detail) {

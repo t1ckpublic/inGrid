@@ -18,8 +18,8 @@
   }
 
   function typeBadge(type) {
-    if (type === 'images') return '<span class="tag"><i class="ic ic-sm" data-lucide="images"></i> 商品图片</span>';
-    if (type === 'unified') return '<span class="tag"><i class="ic ic-sm" data-lucide="layers"></i> 统一扫描</span>';
+    if (type === 'images') return '<span class="tag"><i class="ic ic-sm" data-lucide="images"></i> ' + t('Product Images') + '</span>';
+    if (type === 'unified') return '<span class="tag"><i class="ic ic-sm" data-lucide="layers"></i> ' + t('Unified Scan') + '</span>';
     return type === 'exact'
       ? '<span class="tag"><i class="ic ic-sm" data-lucide="link-2"></i> ' + t('Exact') + '</span>'
       : '<span class="tag"><i class="ic ic-sm" data-lucide="search"></i> ' + t('Search') + '</span>';
@@ -27,8 +27,8 @@
 
   /* 目标列：精确扫描优先显示商品名，取不到再退回链接；长 URL 一律单行截断防止撑破表格 */
   function targetCell(r) {
-    if (r.type === 'images') return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.productName || r.target || '上传商品图片') + '</span><span class="cell-sub">' + ui.esc(r.platform || '未指定平台') + ' · ' + ui.esc(r.id) + '</span></div>';
-    if (r.type === 'unified') return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.productName || r.target || '统一扫描') + '</span><span class="cell-sub mono truncate" style="max-width:260px;display:inline-block">' + ui.esc(r.target || '') + '</span></div>';
+    if (r.type === 'images') return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.productName || r.target || t('Uploaded product images')) + '</span><span class="cell-sub">' + ui.esc(r.platform || t('Unspecified platform')) + ' · ' + ui.esc(r.id) + '</span></div>';
+    if (r.type === 'unified') return '<div class="cell-main"><span class="cell-title">' + ui.esc(r.productName || r.target || t('Unified Scan')) + '</span><span class="cell-sub mono truncate" style="max-width:260px;display:inline-block">' + ui.esc(r.target || '') + '</span></div>';
     if (r.type === 'exact') {
       var label = r.productName || r.target || '—';
       var titleHtml = r.productName
@@ -67,7 +67,7 @@
       rows += '<tr>' +
         '<td>' + typeBadge(r.type) + '</td>' +
         '<td>' + targetCell(r) + '</td>' +
-        '<td>' + ui.statusBadge(r.status) + ((r.type === 'images' || r.type === 'unified') && (!r.coverage || r.coverage.complete !== true) ? '<br><span class="badge badge-warning mt-2">审查不完整</span>' : '') + '</td>' +
+        '<td>' + ui.statusBadge(r.status) + ((r.type === 'images' || r.type === 'unified') && (!r.coverage || r.coverage.complete !== true) ? '<br><span class="badge badge-warning mt-2">' + t('Review incomplete') + '</span>' : '') + '</td>' +
         '<td style="min-width:130px"><div class="flex items-center gap-2">' +
           '<div class="progress inline grow' + (r.status === 'running' ? ' running' : '') + (r.status === 'completed' ? ' success' : '') + '"><span style="width:' + (r.progress || 0) + '%"></span></div>' +
           '<span class="mono num tiny" style="white-space:nowrap;flex:none">' + (r.progress || 0) + '%</span></div></td>' +
@@ -93,7 +93,7 @@
       state.tasks = (await scan.getTasks()) || [];
       render();
     } catch (err) {
-      el('table').innerHTML = '<div class="empty" role="alert"><span>任务加载失败：' + ui.esc(err.message) + '</span><button class="btn btn-secondary" id="reload-tasks">重试</button></div>';
+      el('table').innerHTML = '<div class="empty" role="alert"><span>' + t('Failed to load tasks') + ': ' + ui.esc(err.message) + '</span><button class="btn btn-secondary" id="reload-tasks">' + t('Retry') + '</button></div>';
       el('reload-tasks').addEventListener('click', load);
     }
     /* 所有任务（包括未选中的类型）均参与轮询判断。 */
@@ -108,7 +108,7 @@
   function init() {
     ui.setActiveNav('projects');
     el('f-type').addEventListener('change', function () { state.type = this.value; render(); });
-    el('table').innerHTML = '<div class="empty" role="status"><span class="spinner"></span><span>正在加载任务…</span></div>';
+    el('table').innerHTML = '<div class="empty" role="status"><span class="spinner"></span><span>' + t('Loading tasks…') + '</span></div>';
     load();
     window.addEventListener('pagehide', function () { clearInterval(state.timer); state.timer = null; });
     window.addEventListener('pageshow', function (e) { if (e.persisted) load(); });
@@ -128,7 +128,7 @@
           ui.toast(t('Scan resumed'));
         }
         await load();
-      } catch (err) { ui.toast('操作失败：' + err.message); }
+      } catch (err) { ui.toast(t('Action failed') + ': ' + err.message); }
       finally { button.disabled = false; }
     });
   }

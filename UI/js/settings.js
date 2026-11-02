@@ -83,8 +83,8 @@
       note(t('Auto-saved') + ' ' + hh + ':' + mm + ' · ' + t('Changes are saved automatically.'));
       if (!silent) ui.toast(t('Settings saved'));
     }).catch(function (err) {
-      note('保存失败：' + err.message);
-      ui.toast('保存失败，请重试。');
+      note(t('Save failed: ') + err.message);
+      ui.toast(t('Save failed, please try again.'));
     });
   }
 
@@ -119,13 +119,13 @@
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> ' + t('Testing…');
     svc.testConnection('agent', config).then(function (res) {
-      if (!res) throw new Error('测试接口未返回结果。');
+      if (!res) throw new Error(t('Test API returned no result.'));
       renderAgentStatus(res.ok ? 'connected' : 'failed');
-      var message = (res.ok ? '成功：' : '失败：') + res.message + (res.latencyMs != null ? ' (' + res.latencyMs + 'ms)' : '');
+      var message = (res.ok ? t('Success: ') : t('Failed: ')) + res.message + (res.latencyMs != null ? ' (' + res.latencyMs + 'ms)' : '');
       ui.toast('Agent: ' + message);
     }).catch(function (err) {
       renderAgentStatus('failed');
-      ui.toast('测试失败：' + err.message);
+      ui.toast(t('Test failed: ') + err.message);
     }).finally(function () {
       btn.disabled = false;
       btn.innerHTML = orig;
@@ -137,7 +137,7 @@
     ui.setActiveNav('settings');
     load().then(function () {
       ready = true;
-    }).catch(function (err) { note('设置加载失败：' + err.message); });
+    }).catch(function (err) { note(t('Failed to load settings: ') + err.message); });
 
     el('save').addEventListener('click', function () { if (ready) persist(false); });
     el('test-agent').addEventListener('click', testAgent);
