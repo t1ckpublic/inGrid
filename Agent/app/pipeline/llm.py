@@ -35,20 +35,30 @@ def sanitize_untrusted(text: str, max_chars: int = 6000) -> str:
         return ""
     return _ZERO_WIDTH.sub("", str(text))[:max_chars]
 
-_SYSTEM = (
-    "你是跨境电商内容合规审查专家。依据给定的法规知识片段，审查用户提交的电商文案"
-    "（可能含中文、英文、日文、德文等多语种），识别知识产权侵权、广告法违禁、"
-    "平台政策违规、跨境法规风险四类问题。"
-    "只输出 JSON，不要输出任何其他文字。JSON 格式：\n"
-    '{"issues":[{"location":"问题所在位置（引用原文片段）","severity":"HIGH|MEDIUM|LOW|INFO",'
-    '"category":"IP / Trademark|Restricted claims|Platform policy|Misleading pricing|'
-    'Certification|Import restrictions|Sensitive content|Labeling|Sensitive words",'
-    '"problem":"问题说明（中文）","recommendation":"整改建议（中文）",'
-    '"regulation":"相关法规或平台规则"}]}\n'
-    "severity 定义：HIGH=直接违规（下架/封号/诉讼风险）；MEDIUM=违反政策或广告法；"
-    "LOW=潜在风险建议优化；INFO=最佳实践提示。没有问题则返回 {\"issues\":[]}。"
-    + _UNTRUSTED_NOTICE
-)
+def output_language(settings: dict) -> str:
+    """审查结果可读文本的输出语言：与 UI 界面语言一致（settings.ui.language）。
+
+    UI 端的取值是 zh / en、未设置时按英文（见 UI/js/i18n.js 与 settings 页默认值），
+    这里保持同一规则，保证报告文字与界面语言一致。
+    """
+    return "中文" if (settings.get("ui") or {}).get("language") == "zh" else "English"
+
+
+def _system(lang: str) -> str:
+    return (
+        "你是跨境电商内容合规审查专家。依据给定的法规知识片段，审查用户提交的电商文案"
+        "（可能含中文、英文、日文、德文等多语种），识别知识产权侵权、广告法违禁、"
+        "平台政策违规、跨境法规风险四类问题。"
+        "只输出 JSON，不要输出任何其他文字。JSON 格式：\n"
+        '{"issues":[{"location":"问题所在位置（引用原文片段）","severity":"HIGH|MEDIUM|LOW|INFO",'
+        '"category":"IP / Trademark|Restricted claims|Platform policy|Misleading pricing|'
+        'Certification|Import restrictions|Sensitive content|Labeling|Sensitive words",'
+        f'"problem":"问题说明（{lang}）","recommendation":"整改建议（{lang}）",'
+        '"regulation":"相关法规或平台规则"}]}\n'
+        "severity 定义：HIGH=直接违规（下架/封号/诉讼风险）；MEDIUM=违反政策或广告法；"
+        "LOW=潜在风险建议优化；INFO=最佳实践提示。没有问题则返回 {\"issues\":[]}。"
+        + _UNTRUSTED_NOTICE
+    )
 
 _SEVERITY_MAP = {"HIGH": "High", "MEDIUM": "Medium", "LOW": "Low", "INFO": "Info"}
 
@@ -271,27 +281,30 @@ def _extract_json_tolerant(text: str) -> dict | None:
 
 # ---------------- 敏感词 AI 复核（判决规则引擎的候选命中） ----------------
 
-_ADJUDICATE_SYSTEM = (
-    "你是跨境电商合规复核专家。规则引擎对电商文案做了敏感词初筛，"
-    "但敏感词命中不等于违规。你的任务是结合上下文逐条判决每个候选命中是否真的违规。\n"
-    "判决原则：\n"
-    "1. 来源判断：命中词若来自网页模板/导航/页脚/平台客服文案（如亚马逊产品支持说明、"
-    "   Amazon Export Sales 条款），而非商品本身内容 → not_violation。\n"
-    "2. 商家合理性：命中词与商品自有品牌/制造商/卖家一致时（如 Samsung 官方店销售 Galaxy、"
-    "   Microsoft 官方店销售 Xbox、Apple 官方店销售 AirPods），属正当品牌使用 → not_violation；"
-    "   仅当借用他人品牌引流（兼容/同款/仿品暗示）时才判 violation。\n"
-    "3. 授权证据：商品图/店铺图（OCR 来源）中显示品牌授权、官方旗舰店信息时，"
-    "   可作为正当使用证据 → not_violation。\n"
-    "4. 语境判断：同一词在不同语境风险不同（如 Apple 水果 vs 苹果公司、"
-    "   'cure' 在 'color cure 固色工艺' 中并非医疗声称）。\n"
-    "5. 拿不准时判 uncertain，不要放行也不要误杀。\n"
-    "6. 输出精简：reason / description / recommendation 各不超过 50 字。\n"
-    "只输出 JSON：{\"reviews\":[{\"id\":\"候选id\",\"verdict\":\"violation|not_violation|uncertain\","
-    "\"severity\":\"HIGH|MEDIUM|LOW|INFO\",\"reason\":\"判决理由（中文，说明来源与语境）\","
-    "\"description\":\"若违规：结合上下文的具体问题说明（中文）\","
-    "\"recommendation\":\"若违规：具体整改建议（中文）\"}]}"
-    + _UNTRUSTED_NOTICE
-)
+def _adjudicate_system(lang: str) -> str:
+    return (
+        "你是跨境电商合规复核专家。规则引擎对电商文案做了敏感词初筛，"
+        "但敏感词命中不等于违规。你的任务是结合上下文逐条判决每个候选命中是否真的违规。\n"
+        "判决原则：\n"
+        "1. 来源判断：命中词若来自网页模板/导航/页脚/平台客服文案（如亚马逊产品支持说明、"
+        "   Amazon Export Sales 条款），而非商品本身内容 → not_violation。\n"
+        "2. 商家合理性：命中词与商品自有品牌/制造商/卖家一致时（如 Samsung 官方店销售 Galaxy、"
+        "   Microsoft 官方店销售 Xbox、Apple 官方店销售 AirPods），属正当品牌使用 → not_violation；"
+        "   仅当借用他人品牌引流（兼容/同款/仿品暗示）时才判 violation。\n"
+        "3. 授权证据：商品图/店铺图（OCR 来源）中显示品牌授权、官方旗舰店信息时，"
+        "   可作为正当使用证据 → not_violation。\n"
+        "4. 语境判断：同一词在不同语境风险不同（如 Apple 水果 vs 苹果公司、"
+        "   'cure' 在 'color cure 固色工艺' 中并非医疗声称）。\n"
+        "5. 拿不准时判 uncertain，不要放行也不要误杀。\n"
+        "6. 输出精简：reason / description / recommendation 各不超过 50 字。\n"
+        "只输出 JSON：{\"reviews\":[{\"id\":\"候选id\",\"verdict\":\"violation|not_violation|uncertain\","
+        "\"severity\":\"HIGH|MEDIUM|LOW|INFO\","
+        f"\"reason\":\"判决理由（{lang}，说明来源与语境）\","
+        f"\"description\":\"若违规：结合上下文的具体问题说明（{lang}）\","
+        f"\"recommendation\":\"若违规：具体整改建议（{lang}）"
+        "\"}]}"
+        + _UNTRUSTED_NOTICE
+    )
 
 
 def adjudicate_findings(
@@ -334,7 +347,7 @@ def adjudicate_findings(
     knowledge = "\n\n".join(f"[{c['source']} · {c['heading']}]\n{c['text'][:600]}" for c in chunks)
 
     messages = [
-        {"role": "system", "content": _ADJUDICATE_SYSTEM + (f"\n\n【法规知识片段】\n{knowledge}" if knowledge else "")},
+        {"role": "system", "content": _adjudicate_system(output_language(settings)) + (f"\n\n【法规知识片段】\n{knowledge}" if knowledge else "")},
         {"role": "user", "content": (
             f"目标平台：{platform or 'Amazon'}\n商品品牌：{brand or '未知'}\n卖家/店铺：{seller or '未知'}\n"
             f"商品标题：{product_name or '未知'}\n\n"
@@ -372,15 +385,16 @@ def adjudicate_findings(
 
 # ---------------- AI 合规改写 ----------------
 
-_REWRITE_SYSTEM = (
-    "你是跨境电商 listing 合规改写作业。根据审查发现的问题，把原始文案改写为合规版本，"
-    "保留卖点与参数，删除或替换全部违规表述（绝对化用语、医疗声称、他人品牌词、"
-    "促销价格、联系方式、评论引导等）。多语种文案保持原语种。"
-    "输出务必精简：bullets 不超过 5 条、notes 不超过 4 条、每条不超过 40 字。"
-    "只输出 JSON：{\"title\":\"合规标题\",\"bullets\":[\"合规五点1\",\"合规五点2\"],"
-    "\"description\":\"合规产品描述\",\"notes\":[\"每处关键修改的说明（中文）\"]}"
-    + _UNTRUSTED_NOTICE
-)
+def _rewrite_system(lang: str) -> str:
+    return (
+        "你是跨境电商 listing 合规改写作业。根据审查发现的问题，把原始文案改写为合规版本，"
+        "保留卖点与参数，删除或替换全部违规表述（绝对化用语、医疗声称、他人品牌词、"
+        "促销价格、联系方式、评论引导等）。多语种文案保持原语种。"
+        "输出务必精简：bullets 不超过 5 条、notes 不超过 4 条、每条不超过 40 字。"
+        "只输出 JSON：{\"title\":\"合规标题\",\"bullets\":[\"合规五点1\",\"合规五点2\"],"
+        f"\"description\":\"合规产品描述\",\"notes\":[\"每处关键修改的说明（{lang}）\"]}}"
+        + _UNTRUSTED_NOTICE
+    )
 
 
 def rewrite_listing(data: dict, findings: list[dict], platform: str, settings: dict) -> dict | None:
@@ -402,7 +416,7 @@ def rewrite_listing(data: dict, findings: list[dict], platform: str, settings: d
                           kb_ids=settings.get("_kbIds"))
     knowledge = "\n\n".join(f"[{c['source']} · {c['heading']}]\n{c['text'][:600]}" for c in chunks)
     messages = [
-        {"role": "system", "content": _REWRITE_SYSTEM + (f"\n\n【法规知识片段】\n{knowledge}" if knowledge else "")},
+        {"role": "system", "content": _rewrite_system(output_language(settings)) + (f"\n\n【法规知识片段】\n{knowledge}" if knowledge else "")},
         {"role": "user", "content": (
             f"目标平台：{platform or 'Amazon'}\n\n【原始文案】\n{json.dumps(original, ensure_ascii=False, indent=1)}\n\n"
             f"【审查发现的问题】\n{json.dumps(problems, ensure_ascii=False, indent=1)}"
@@ -446,7 +460,7 @@ def llm_review(texts: dict[str, str], platform: str, settings: dict, make_id) ->
     hint = sanitize_untrusted(settings.get("_promptHint") or "", 600)
     hint_block = f"【审查侧重（用户规则）】\n{hint}\n\n" if hint else ""
     messages = [
-        {"role": "system", "content": _SYSTEM + "\n\n【法规知识片段】\n" + knowledge},
+        {"role": "system", "content": _system(output_language(settings)) + "\n\n【法规知识片段】\n" + knowledge},
         {"role": "user", "content": f"{hint_block}目标平台：{platform or 'Amazon（默认美国站）'}\n\n【待审查文案】\n{joined}"},
     ]
     try:

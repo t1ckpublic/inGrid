@@ -219,6 +219,9 @@ def test_unified_llm_only_reviews_page_and_image_text(monkeypatch):
     assert [p.get("channel") for p in rec["productList"]] == ["page"]
     page = rec["productList"][0]
     assert len(page["data"]["imageFiles"]) == 2  # 页面图片从源码提取
+    # OCR 记录带状态字段：报告据此显示「OCR：已完成」而非「状态未知」
+    assert [r["imageId"] for r in page["ocr"]] == ["IMG-1", "IMG-2"]
+    assert all(r["status"] == "completed" for r in page["ocr"])
     assert [r["imageId"] for r in page["textReview"]] == ["IMG-1", "IMG-2"]
     assert all(r["status"] == "completed" for r in page["textReview"])
     assert page["vision"] == []
@@ -247,6 +250,7 @@ def test_unified_vision_mode_reviews_page_images_text_and_visual(monkeypatch):
         engine.UNIFIED_PAGE_STAGES + engine.UNIFIED_IMAGE_STAGES + engine.UNIFIED_TAIL_STAGES)
     assert [p.get("channel") for p in rec["productList"]] == ["page"]
     page = rec["productList"][0]
+    assert all(r["status"] == "completed" for r in page["ocr"])  # OCR 记录带状态字段
     # 双重检测：每张图片既 OCR 文字送语言模型，又送视觉模型独立审查画面
     assert [r["imageId"] for r in page["textReview"]] == ["IMG-1", "IMG-2"]
     assert all(r["status"] == "completed" for r in page["textReview"])

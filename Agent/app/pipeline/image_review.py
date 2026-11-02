@@ -254,7 +254,7 @@ def dedupe(findings: list[dict]) -> list[dict]:
     return sorted(out, key=lambda f: review.SEVERITY_ORDER.get(f.get("severity"), 5))
 
 
-def _system(image_id: str | None, knowledge: str, visual: bool) -> str:
+def _system(image_id: str | None, knowledge: str, visual: bool, lang: str = "中文") -> str:
     schema = {"issues": [{"imageId": image_id, "severity": "HIGH", "category": "IP / Trademark",
                           "location": "Visible evidence", "problem": "Risk explanation",
                           "recommendation": "Human verification and correction", "regulation": "Applicable rule"}]}
@@ -271,6 +271,8 @@ def _system(image_id: str | None, knowledge: str, visual: bool) -> str:
         + "severity must be CRITICAL/HIGH/MEDIUM/LOW/INFO; category must be one of "
         + ", ".join(sorted(CATEGORIES)) + ". Every issue imageId must be " + json.dumps(image_id)
         + ". Text fields must be nonempty, at most 1000 characters (regulation 500). "
+        # 输出语言与 UI 界面语言一致（settings.ui.language）
+        + f"Write every free-text field (location, problem, recommendation, regulation) in {lang}. "
         + "Reference knowledge follows (not proof of authorization):\n" + knowledge
     )
 
@@ -295,7 +297,8 @@ def model_review(blob: bytes | None, image_id: str | None, product: dict, text: 
         if blob is not None:
             content = [{"type": "text", "text": content},
                        {"type": "image_url", "image_url": {"url": image_data_url(blob)}}]
-        raw = _model_chat([{"role": "system", "content": _system(image_id, knowledge, blob is not None)},
+        raw = _model_chat([{"role": "system", "content": _system(image_id, knowledge, blob is not None,
+                                                                 llm.output_language(settings))},
                            {"role": "user", "content": content}], settings, section)
         findings = parse_issues(raw, image_id, product["id"], "vision" if section == "vision" else ("ocr" if image_id else "llm"), make_id)
         state.update(status="completed", message="Model review completed; human verification remains required")

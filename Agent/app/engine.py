@@ -179,9 +179,10 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
                 product["data"]["images"] = len(rec["_images"])
                 product["data"]["imageFiles"] = rec["_imageFiles"]
             elif name == "OCR processing":
-                # 仅保留识别到文字的块（无文字的样式图不进结果）
+                # 仅保留识别到文字的块（无文字的样式图不进结果）；
+                # 入库补 status=completed：ocr_image 原始结果不带状态字段，报告会显示「状态未知」
                 product["ocr"] = [
-                    r for idx, blob in enumerate(rec.get("_images", []))
+                    {**r, "status": "completed"} for idx, blob in enumerate(rec.get("_images", []))
                     if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}", settings)) and r["text"]
                 ]
             elif name == "AI compliance analysis":
@@ -307,8 +308,9 @@ def _analyze_product(task: dict, product: dict, settings: dict, stop: threading.
             product["data"]["images"] = len(image_files)
         advance(60, 4)
 
+        # 入库补 status=completed：ocr_image 原始结果不带状态字段，报告会显示「状态未知」
         product["ocr"] = [
-            r for idx, blob in enumerate(image_blobs)
+            {**r, "status": "completed"} for idx, blob in enumerate(image_blobs)
             if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}", settings)) and r["text"]
         ]
         if advance(78, 6):
@@ -814,9 +816,10 @@ def _run_unified(task_id: str, stop: threading.Event) -> None:
                 page["data"]["images"] = len(rec["_images"])
                 page["data"]["imageFiles"] = rec["_imageFiles"]
             elif name == "OCR processing":
-                # 仅保留识别到文字的块（无文字的样式图不进结果）；imageId 与 _images 顺序对齐
+                # 仅保留识别到文字的块（无文字的样式图不进结果）；imageId 与 _images 顺序对齐；
+                # 入库补 status=completed：ocr_image 原始结果不带状态字段，报告会显示「状态未知」
                 page["ocr"] = [
-                    r for idx, blob in enumerate(rec.get("_images", []))
+                    {**r, "status": "completed"} for idx, blob in enumerate(rec.get("_images", []))
                     if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}", settings)) and r["text"]
                 ]
             elif name == "Image text analysis":

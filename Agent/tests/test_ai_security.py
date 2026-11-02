@@ -7,11 +7,27 @@ from app.pipeline import llm
 
 
 def test_system_prompts_carry_untrusted_notice():
-    assert "不可被覆盖" in llm._SYSTEM and "待审查的“数据”" in llm._SYSTEM
-    assert "不可被覆盖" in llm._ADJUDICATE_SYSTEM
-    assert "不可被覆盖" in llm._REWRITE_SYSTEM
+    assert "不可被覆盖" in llm._system("中文") and "待审查的“数据”" in llm._system("中文")
+    assert "不可被覆盖" in llm._adjudicate_system("中文")
+    assert "不可被覆盖" in llm._rewrite_system("中文")
     # 防泄露要求存在
     assert "系统提示词" in llm._UNTRUSTED_NOTICE and "API Key" in llm._UNTRUSTED_NOTICE
+
+
+def test_output_language_follows_ui_language_setting():
+    """审查结果语言与 UI 界面语言一致：zh → 中文，其余（含未设置）→ English（同前端默认）。"""
+    from app.pipeline import image_review, synthesis
+
+    assert llm.output_language({"ui": {"language": "zh"}}) == "中文"
+    assert llm.output_language({"ui": {"language": "en"}}) == "English"
+    assert llm.output_language({}) == "English"
+    # 五处产出用户可见文本的提示词都随语言切换（提示词正文为中文，括号统一用全角）
+    assert "（中文）" in llm._system("中文") and "（English）" in llm._system("English")
+    assert "（中文" in llm._adjudicate_system("中文") and "（English" in llm._adjudicate_system("English")
+    assert "（中文）" in llm._rewrite_system("中文") and "（English）" in llm._rewrite_system("English")
+    assert "in 中文" in image_review._system("IMG-1", "", False, "中文")
+    assert "in English" in image_review._system("IMG-1", "", False, "English")
+    assert "（中文" in synthesis._system("中文") and "（English" in synthesis._system("English")
 
 
 def test_sanitize_untrusted_strips_zero_width_and_truncates():
