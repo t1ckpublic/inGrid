@@ -17,7 +17,8 @@ from . import image_review, llm
 log = logging.getLogger("synthesis")
 
 MODEL_TIMEOUT = 60.0
-MODEL_MAX_TOKENS = 4096
+# 推理型模型 reasoning 与 content 共享额度，4096 容易把综合总结 JSON 截断。
+MODEL_MAX_TOKENS = 16384
 MAX_KEY_ISSUES = 6
 MAX_ACTIONS = 6
 

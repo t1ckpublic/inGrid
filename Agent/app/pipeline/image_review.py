@@ -28,10 +28,12 @@ MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 32 * 1024 * 1024
 MAX_REQUEST_BYTES = 34 * 1024 * 1024
 MAX_PIXELS = 20_000_000
-MODEL_TIMEOUT = 45.0
+MODEL_TIMEOUT = 180.0
 # 推理型模型的 reasoning 与 content 共享 max_tokens 额度：给得太小会把 JSON 截断，
 # 解析必然失败、该步被标为未完成（与 llm.adjudicate/rewrite 同一处理，见 llm.py）。
-MODEL_MAX_TOKENS = 8192
+# 实测 DeepSeek 推理模型单次 reasoning 可达 6–8K tokens：8192 时 finish_reason=length，
+# content 被截断成半截 JSON；32768 可稳定完成（按实际用量计费，上限不额外收费）。
+MODEL_MAX_TOKENS = 32768
 CATEGORIES = {
     "IP / Trademark", "Restricted claims", "Platform policy", "Misleading pricing",
     "Certification", "Import restrictions", "Sensitive content", "Labeling", "Sensitive words",
@@ -133,7 +135,8 @@ def _model_chat(messages: list[dict], settings: dict, section: str) -> str:
     # 传入完整 settings + section，让模型池按该段落做多配置故障转移。
     kind = "vision" if section == "vision" else "text"
     return llm.chat(messages, settings, timeout=MODEL_TIMEOUT, max_tokens=MODEL_MAX_TOKENS,
-                    retries=0, kind=kind, source="image-review", section=section)
+                    retries=0, kind=kind, source="image-review", section=section,
+                    min_timeout=MODEL_TIMEOUT)
 
 
 def safe_error(exc: Exception) -> str:
@@ -222,8 +225,16 @@ def parse_issues(raw: str, image_id: str | None, product_id: str, source: str, m
     findings = []
     for issue in obj["issues"]:
         required = {"imageId", "severity", "category", "location", "problem", "recommendation", "regulation"}
-        if not isinstance(issue, dict) or set(issue) != required or issue["imageId"] != image_id:
-            raise InvalidModelOutput("Invalid image reference or fields")
+        if not isinstance(issue, dict):
+            raise InvalidModelOutput("Invalid issue object")
+        missing = sorted(required - set(issue))
+        extra = sorted(set(issue) - required)
+        # 模型偶尔在 imageId 前后带空格：规范化后比较，不放松字段白名单
+        ref = issue.get("imageId")
+        ref_ok = isinstance(ref, str) and ref.strip() == image_id
+        if missing or extra or not ref_ok:
+            raise InvalidModelOutput(
+                f"Invalid image reference or fields (missing={missing}, extra={extra}, ref={ref!r})")
         sev = _SEVERITIES.get(_string(issue["severity"], 10).upper())
         category = _string(issue["category"], 80)
         if not sev or category not in CATEGORIES:
@@ -297,18 +308,27 @@ def model_review(blob: bytes | None, image_id: str | None, product: dict, text: 
         if blob is not None:
             content = [{"type": "text", "text": content},
                        {"type": "image_url", "image_url": {"url": image_data_url(blob)}}]
-        raw = _model_chat([{"role": "system", "content": _system(image_id, knowledge, blob is not None,
-                                                                 llm.output_language(settings))},
-                           {"role": "user", "content": content}], settings, section)
-        findings = parse_issues(raw, image_id, product["id"], "vision" if section == "vision" else ("ocr" if image_id else "llm"), make_id)
-        state.update(status="completed", message="Model review completed; human verification remains required")
-        return findings, state
+        messages = [{"role": "system", "content": _system(image_id, knowledge, blob is not None,
+                                                          llm.output_language(settings))},
+                    {"role": "user", "content": content}]
+        # 模型偶发漏字段/多字段时重试一次：严格校验不放松，但单次格式漂移不应直接
+        # 让该图变成“审查不完整”。两次都不合规才判定失败。
+        for attempt in range(2):
+            raw = _model_chat(messages, settings, section)
+            try:
+                findings = parse_issues(raw, image_id, product["id"],
+                                        "vision" if section == "vision" else ("ocr" if image_id else "llm"),
+                                        make_id)
+                state.update(status="completed", message="Model review completed; human verification remains required")
+                return findings, state
+            except InvalidModelOutput as exc:
+                # 服务端留痕：模型输出不符合 JSON 契约时把原文（截断）记进日志，
+                # 便于定位是截断、代码块包装还是字段越界；对外仍不暴露细节。
+                log.warning("image review rejected model output (attempt %d/2, %s, %d chars): %.300s",
+                            attempt + 1, exc, len(raw), raw)
+                if attempt == 1:
+                    raise
     except Exception as exc:
-        # 服务端留痕：模型输出不符合 JSON 契约时把原文（截断）记进 Agent 日志，
-        # 便于定位是截断、代码块包装还是字段越界；对外仍只回不暴露细节的提示。
-        if isinstance(exc, InvalidModelOutput):
-            log.warning("image review rejected model output (%s, %d chars): %.300s",
-                        exc, len(raw), raw)
         state.update(status="failed", message=safe_error(exc))
         return [], state
 

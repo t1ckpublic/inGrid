@@ -151,7 +151,13 @@ def chat_once(cfg: dict, messages: list[dict], timeout: float = 120.0, max_token
                 data = resp.json()
             _record_usage(data.get("usage"), payload["model"], kind, source, owner_id=owner_id,
                           latency_ms=int((time.monotonic() - started_at) * 1000), attempts=attempt + 1)
-            return data["choices"][0]["message"]["content"]
+            choice = data["choices"][0]
+            if choice.get("finish_reason") == "length":
+                # 推理模型耗尽 max_tokens 时 content 会被截断（常见于 JSON 输出），
+                # 明确留痕，避免下游只报“格式不合法”而无法定位。
+                log.warning("LLM output truncated by max_tokens=%s (model=%s, source=%s)",
+                            payload["max_tokens"], payload["model"], source)
+            return choice["message"]["content"]
         except httpx.HTTPStatusError as exc:
             # 429 限流 / 5xx 服务端故障值得重试；4xx 其它错误是请求本身的问题
             if exc.response.status_code != 429 and exc.response.status_code < 500:
@@ -171,7 +177,8 @@ def chat_once(cfg: dict, messages: list[dict], timeout: float = 120.0, max_token
 
 
 def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_tokens: int = 4096, retries: int = 2,
-         kind: str = "text", source: str = "chat", section: str = "llm") -> str:
+         kind: str = "text", source: str = "chat", section: str = "llm",
+         min_timeout: float | None = None) -> str:
     """调用 OpenAI 兼容 chat completions，返回文本内容。
 
     推理型模型（如 DeepSeek R 系）reasoning 与 content 共享 max_tokens，
@@ -196,6 +203,9 @@ def chat(messages: list[dict], settings: dict, timeout: float = 120.0, max_token
         profile_retries = cfg.get("retries")
         effective_retries = retries if profile_retries is None else int(profile_retries)
         effective_timeout = float(cfg.get("timeout") or timeout)
+        # 调用方可以声明最低超时：视觉/推理类调用不应被配置页里更短的超时提前掐断。
+        if min_timeout:
+            effective_timeout = max(effective_timeout, float(min_timeout))
         try:
             text = chat_once(cfg, messages, timeout=effective_timeout, max_tokens=max_tokens,
                              retries=effective_retries, kind=kind, source=source, owner_id=owner_id)
@@ -357,7 +367,7 @@ def adjudicate_findings(
     ]
     try:
         # 判决任务推理量大：推理型模型 reasoning 与输出共享额度，需更大 max_tokens
-        raw = chat(messages, settings, max_tokens=8192, source="adjudicate")
+        raw = chat(messages, settings, max_tokens=16384, source="adjudicate")
     except (httpx.HTTPError, KeyError, json.JSONDecodeError) as exc:
         log.warning("adjudicate LLM call failed: %s: %s", type(exc).__name__, exc)
         return None
@@ -424,7 +434,7 @@ def rewrite_listing(data: dict, findings: list[dict], platform: str, settings: d
     ]
     try:
         # 改写任务输出长：同样给足推理+输出额度
-        raw = chat(messages, settings, max_tokens=8192, source="rewrite")
+        raw = chat(messages, settings, max_tokens=16384, source="rewrite")
     except (httpx.HTTPError, KeyError, json.JSONDecodeError) as exc:
         log.warning("rewrite LLM call failed: %s: %s", type(exc).__name__, exc)
         return None
