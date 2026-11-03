@@ -872,7 +872,12 @@ def download_image(url: str, timeout: float = HTTP_TIMEOUT) -> bytes | None:
         content = ssrf.fetch_bytes_checked(url, timeout=timeout)
         if len(content) > 2048:  # 小于 2KB 多为图标/占位图
             return content
-    except (httpx.HTTPError, ssrf.SSRFError):
+    except (httpx.HTTPError, ssrf.SSRFError, FetchError):
+        # ssrf 内部会把 httpx 网络错误/HTTP 4xx 归一为 FetchError；
+        # 这里必须一并吞掉，否则单张图片下载失败会中断整个扫描（Image extraction failed）。
+        return None
+    except (ValueError, TypeError):
+        # 非法/畸形图片 URL 同样只跳过该图
         return None
     return None
 

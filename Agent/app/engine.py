@@ -1,6 +1,7 @@
 """后台扫描引擎：exact / search / images / unified 流水线，支持 stop / resume 与并发控制。"""
 from __future__ import annotations
 
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -890,6 +891,7 @@ def _run_unified(task_id: str, stop: threading.Event) -> None:
         task["findingsCount"] = len(merged)
         checkpoint()
     except Exception:  # noqa: BLE001 — 任务失败要可见，且不得据此判定通过
+        logging.getLogger("engine").exception("unified scan failed: %s", task_id)
         task.update(status="failed", finishedAt=db.now_ms(), error="Unified scan failed; review incomplete",
                     failedProducts=1, pendingProducts=0)
         for s in task["stages"]:
