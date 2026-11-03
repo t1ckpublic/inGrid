@@ -385,7 +385,10 @@
             return;
           }
           var ocrOk = !!(h.ocr && h.ocr.ok);
-          var llmOk = !!(h.llm && h.llm.configured);
+          // LLM 配置按用户保存在 user_settings，公共 /api/health 只能看到环境变量级配置，
+          // 这里以当前登录用户的设置判定，避免把已配置的模型误报为“未配置”。
+          var llm = (s && s.llm) || {};
+          var llmOk = !!(llm.apiKey && llm.baseUrl && llm.model);
           var kb = h.knowledgeBase || {};
           var vision = (s && s.vision) || {};
           var visionOk = !!(vision.apiKey && vision.baseUrl && vision.model);
