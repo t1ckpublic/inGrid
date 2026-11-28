@@ -22,7 +22,7 @@ from pydantic import BaseModel
 
 from . import auth, db, engine
 from .config import IMAGES_DIR, REFERENCES_DIR
-from .pipeline import image_review, llm, llm_rules, ocr, rag, report, review
+from .pipeline import image_review, llm, llm_rules, ocr, rag, report, review, synthesis
 from .uploads import ImageUploadLimitMiddleware
 
 app = FastAPI(title="inGrid Agent", version="3.0.0")
@@ -121,7 +121,11 @@ def _summary(rec: dict) -> dict:
 
 
 def _detail(rec: dict) -> dict:
-    task, products, findings = rec["task"], rec["productList"], rec["findingList"]
+    task, products, stored = rec["task"], rec["productList"], rec["findingList"]
+    # 旧报告里的“仅谈标题/描述”的图片发现：读取时摘掉图片归属（不影响落库数据）
+    stored = report.strip_context_only_findings(list(stored), products)
+    # 读取时再归并一次：旧任务落库的是逐条发现，升级去重规则后无需重扫也能看到合并结果
+    findings, _ = synthesis.dedupe(stored)
     stats = {"Critical": 0, "High": 0, "Medium": 0, "Low": 0, "Info": 0}
     for f in findings:
         if f.get("severity") in stats:
@@ -133,6 +137,8 @@ def _detail(rec: dict) -> dict:
         "summary": _summary(rec),
         "products": products,
         "findings": findings,
+        # 原始发现对照索引：F-xxx → 关联复核事项 R-xxx
+        "findingIndex": report.build_finding_index(stored, findings),
         "scanStats": {
             "completed": task.get("completedProducts", 0),
             "scanning": sum(1 for p in products if p.get("status") == "scanning"),

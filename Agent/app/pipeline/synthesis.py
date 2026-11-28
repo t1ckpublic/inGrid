@@ -64,27 +64,146 @@ def _key(finding: dict) -> tuple[str, str, str]:
     return ("title", category, _norm(finding.get("title")))
 
 
-def dedupe(findings: list[dict]) -> tuple[list[dict], int]:
-    """跨来源去重：先到先得（调用方按「页面源码审查 → 页面图片审查」顺序传入）。
+# 发现标题里被引号强调的术语通常就是该条的讨论对象（“i9级”“护眼”“4K新视界”…）。
+# 同一对象在不同图片/来源里会被反复报出来，措辞各异，靠文本相似度抓不到；
+# 按标题中的对象归并才能把「同一风险命中 N 次」收成一条。
+_QUOTED = re.compile(r"[“\"「]([^”\"」]{2,24})[”\"」]")
+_GENERIC_SUBJECTS = {
+    "2026", "高性能", "全能本", "游戏本", "笔记本", "电脑", "商品", "产品",
+    "i9", "i7", "4k", "intel", "amd",
+    "图片仅供参考", "图片仅供参考，请以收到实物为准",
+}
+_SEV_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Info": 4}
 
-    后出现的重复条目丢弃，其来源追加到保留项的 sources 字段，便于报告说明
-    “该问题在源码与图片两处都被识别到”。返回 (保留后的 findings, 去掉的重复条数)。
+
+def _title_subjects(finding: dict) -> list[str]:
+    """标题中可作为归并对象的术语（去重、按出现顺序）。
+
+    只认标题开头 12 个字符里的引号术语：标题通常以讨论对象开头（“护眼”属于…、
+    标题宣称“护眼”…），后文引用的其他名词只是上下文。放宽到 30 字符会把
+    「…CCC…未展示“护眼”认证」这类顺带提及也算成对象，错误并进护眼组。
     """
-    merged: dict[tuple, dict] = {}
-    removed = 0
-    for finding in findings:
-        key = _key(finding)
-        base = merged.get(key)
-        if base is None:
-            item = dict(finding)
-            item["sources"] = list(dict.fromkeys([str(finding.get("source") or "")]))
-            merged[key] = item
+    title = str(finding.get("title") or "")
+    head = title[:12]
+    out: list[str] = []
+    for term in _QUOTED.findall(head):
+        term = term.strip()
+        low = term.lower()
+        if len(term) < 2 or term.isdigit() or low in _GENERIC_SUBJECTS:
             continue
-        removed += 1
-        extra = str(finding.get("source") or "")
-        if extra and extra not in base["sources"]:
-            base["sources"].append(extra)
-    return list(merged.values()), removed
+        if low not in out:
+            out.append(low)
+    return out
+
+
+def _merge_group(members: list[dict], subject: str = "") -> dict:
+    """同组取等级最高、且以该对象开头（同级再取描述最完整）的一条作代表。"""
+    def rank(finding: dict) -> tuple:
+        title = str(finding.get("title") or "").lower()
+        position = title.find(subject) if subject else -1
+        # 标题开头讲的就是这个对象 → 更适合当代表；0 优于 1
+        lead = 0 if 0 <= position <= 4 else 1
+        return (
+            _SEV_ORDER.get(str(finding.get("severity") or ""), 9),
+            lead,
+            -len(str(finding.get("description") or "")),
+        )
+
+    best = min(members, key=rank)
+    item = dict(best)
+    item["sources"] = list(dict.fromkeys(
+        str(f.get("source") or "") for f in members if f.get("source")))
+    images = list(dict.fromkeys(
+        str(f.get("imageId") or "") for f in members if f.get("imageId")))
+    if images:
+        item["images"] = images
+    categories = list(dict.fromkeys(
+        str(f.get("category") or "") for f in members if f.get("category")))
+    if categories:
+        item["categories"] = categories
+    item["mergedCount"] = len(members)
+    # 原始发现清单：合并后仍要能还原每条原始发现（报告里的“原始发现对照索引”）。
+    # 二次合并时把已有 members 展平，避免只记录到上一层条目。
+    flat: list[dict] = []
+    for finding in members:
+        existing = finding.get("members")
+        if existing:
+            flat.extend(existing)
+        else:
+            flat.append({
+                "id": finding.get("id"),
+                "source": finding.get("source"),
+                "severity": finding.get("severity"),
+                "title": finding.get("title"),
+                "description": finding.get("description"),
+                "imageId": finding.get("imageId"),
+                "category": finding.get("category"),
+            })
+    seen_ids: set = set()
+    kept: list[dict] = []
+    for member in flat:
+        mid = member.get("id")
+        if not mid or mid in seen_ids:
+            continue
+        seen_ids.add(mid)
+        kept.append(member)
+    item["members"] = kept
+    item["memberIds"] = [m["id"] for m in kept]
+    return item
+
+
+def dedupe(findings: list[dict]) -> tuple[list[dict], int]:
+    """跨来源去重：同一对象只保留一条，其余并入来源/图片/类目。
+
+    两层键：
+    1. 标题里被引号强调的对象术语（在本次结果中出现 ≥2 次才用）——解决同一风险
+       被不同图片、不同模型通道以不同措辞反复命中的问题；
+    2. 原有的命中词/证据/标题键——兜住上述术语缺失的情况。
+
+    代表条目取等级最高、描述最完整的一条，并记录 images / categories / mergedCount，
+    便于报告说明“该问题涉及哪几张图、合并了多少条重复发现”。
+    返回 (保留后的 findings, 去掉的重复条数)。
+    """
+    items = list(findings)
+    counts: dict[str, int] = {}
+    for finding in items:
+        for subject in _title_subjects(finding):
+            counts[subject] = counts.get(subject, 0) + 1
+
+    groups: dict[tuple, list[dict]] = {}
+    order: list[tuple] = []
+    for finding in items:
+        candidates = [(counts[s], len(s), s) for s in _title_subjects(finding) if counts[s] >= 2]
+        key: tuple = ("subject", max(candidates)[2]) if candidates else _key(finding)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(finding)
+
+    out: list[dict] = []
+    removed = 0
+    for key in order:
+        members = groups[key]
+        removed += len(members) - 1
+        if len(members) == 1:
+            item = dict(members[0])
+            item["sources"] = list(dict.fromkeys([str(item.get("source") or "")]))
+            # 单条也要带 members，报告索引才能统一按原始发现展开
+            if not item.get("members"):
+                item["members"] = [{
+                    "id": item.get("id"),
+                    "source": item.get("source"),
+                    "severity": item.get("severity"),
+                    "title": item.get("title"),
+                    "description": item.get("description"),
+                    "imageId": item.get("imageId"),
+                    "category": item.get("category"),
+                }]
+            item["memberIds"] = [m.get("id") for m in item["members"] if m.get("id")]
+            out.append(item)
+        else:
+            out.append(_merge_group(members, key[1] if key and key[0] == "subject" else ""))
+    return out, removed
 
 
 def _section(settings: dict) -> str | None:
