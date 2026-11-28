@@ -277,6 +277,10 @@ def _system(image_id: str | None, knowledge: str, visual: bool, lang: str = "中
         "Flag suspected product/packaging, trademark/copyright characters, sensitive imagery, advertising, "
         "certification and platform-policy risks for human review. "
         + ("Review visible content even if OCR contains no text. " if visual else "Review text in context. ")
+        # 标题/品牌/描述只是上下文：没有出现在本图文字或画面里的问题不应记到这张图上
+        + "Every issue must be supported by what is visible in THIS image (its pixels or OCR). "
+        "The product title, brand and description are context only; if a problem is only about the "
+        "title or description and not visible in this image, return no issue for it. "
         + "Return strictly JSON with exactly the schema " + json.dumps(schema)
         + ". No markdown. Return {\"issues\":[]} if no observed risks. "
         + "severity must be CRITICAL/HIGH/MEDIUM/LOW/INFO; category must be one of "
@@ -286,6 +290,41 @@ def _system(image_id: str | None, knowledge: str, visual: bool, lang: str = "中
         + f"Write every free-text field (location, problem, recommendation, regulation) in {lang}. "
         + "Reference knowledge follows (not proof of authorization):\n" + knowledge
     )
+
+
+def _plain(value: Any) -> str:
+    return re.sub(r"\s+", "", str(value or "")).lower()
+
+
+def _char_grams(text: str, n: int = 3) -> set[str]:
+    return {text[i:i + n] for i in range(max(0, len(text) - n + 1))}
+
+
+def is_context_only(finding: dict, product_name: str, description: str, ocr_text: str) -> bool:
+    """问题是否只来自页面标题/描述，而不是这张图本身。
+
+    图片审查会把标题、品牌、描述作为上下文交给模型；模型偶尔据此报出
+    “标题用「酷睿i9级」…”这类页面级问题。证据没有出现在本图 OCR 里、
+    却与标题/描述高度重合时，判定为上下文问题，不计到这张图名下。
+    """
+    evidence = _plain(finding.get("evidence"))
+    if len(evidence) < 4:
+        return False
+    if evidence in _plain(ocr_text):
+        return False
+    title = _plain(product_name)
+    desc = _plain(description)
+    if (title and evidence in title) or (desc and evidence in desc):
+        return True
+    if len(evidence) >= 8:
+        grams = _char_grams(evidence)
+        for source in (title, desc):
+            if not source:
+                continue
+            source_grams = _char_grams(source)
+            if source_grams and len(grams & source_grams) / len(grams) >= 0.5:
+                return True
+    return False
 
 
 def model_review(blob: bytes | None, image_id: str | None, product: dict, text: str,
@@ -311,14 +350,31 @@ def model_review(blob: bytes | None, image_id: str | None, product: dict, text: 
         messages = [{"role": "system", "content": _system(image_id, knowledge, blob is not None,
                                                           llm.output_language(settings))},
                     {"role": "user", "content": content}]
-        # 模型偶发漏字段/多字段时重试一次：严格校验不放松，但单次格式漂移不应直接
-        # 让该图变成“审查不完整”。两次都不合规才判定失败。
+        # 重试一次，覆盖两类偶发失败：模型漏字段/多字段（格式漂移），以及到服务商的
+        # 连接抖动（DeepSeek 偶发 SSL 握手超时）。严格校验不放松，但单次抖动不应
+        # 直接让该图变成“审查不完整”；两次都失败才如实标记。_model_chat 内部
+        # retries=0，重试节奏由这里统一控制。
         for attempt in range(2):
-            raw = _model_chat(messages, settings, section)
+            try:
+                raw = _model_chat(messages, settings, section)
+            except (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError) as exc:
+                log.warning("image review transport error (attempt %d/2, %s); retrying",
+                            attempt + 1, type(exc).__name__)
+                if attempt == 1:
+                    raise
+                time.sleep(2.0)
+                continue
             try:
                 findings = parse_issues(raw, image_id, product["id"],
                                         "vision" if section == "vision" else ("ocr" if image_id else "llm"),
                                         make_id)
+                # 只谈标题/描述、本图没有的问题：去掉图片归属，留给页面级复核
+                title = product.get("name", "")
+                description = (product.get("data") or {}).get("description", "")
+                for finding in findings:
+                    if is_context_only(finding, title, description, text):
+                        finding.pop("imageId", None)
+                        finding["contextOnly"] = True
                 state.update(status="completed", message="Model review completed; human verification remains required")
                 return findings, state
             except InvalidModelOutput as exc:
@@ -392,6 +448,8 @@ def coverage(product: dict, rules_done: bool = False, finished: bool = False) ->
                 checked.append(f"{name}：{label}审查已完成")
             elif entry.get("status") == "not_needed":
                 checked.append(f"{name}：未识别出文字，无额外文字上下文审查")
+            elif entry.get("status") == "skipped":
+                checked.append(f"{name}：{entry.get('message') or '已排除'}")
             else:
                 warning = f"{name}：{label} — {entry.get('message', '未完成')}"
                 gaps.append(warning)
@@ -399,8 +457,9 @@ def coverage(product: dict, rules_done: bool = False, finished: bool = False) ->
     expected = len(product.get("data", {}).get("imageFiles", []))
     complete = bool(finished and rules_done and expected and len(product.get("ocr", [])) == expected
                     and len(product.get("vision", [])) == expected
-                    and all(e.get("status") == "completed" for e in product.get("ocr", []) + product.get("vision", []))
-                    and all(e.get("status") in ("completed", "not_needed") for e in product.get("textReview", [])))
+                    and all(e.get("status") == "completed" for e in product.get("ocr", []))
+                    and all(e.get("status") in ("completed", "skipped") for e in product.get("vision", []))
+                    and all(e.get("status") in ("completed", "not_needed", "skipped") for e in product.get("textReview", [])))
     if not finished:
         warnings_list.append("任务未完成，检测覆盖尚不完整")
     return {"path": "本地多图：OCR + 内置规则 + 文字上下文 + 独立视觉审查",

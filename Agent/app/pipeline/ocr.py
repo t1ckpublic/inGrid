@@ -244,6 +244,52 @@ def passes_ocr_prefilter(blob: bytes, min_w: int = 250, min_h: int = 150) -> boo
     return w >= min_w and h >= min_h
 
 
+def content_fingerprint(blob: bytes) -> tuple[str, int] | None:
+    """内容指纹：(sha256, 64 位 dHash)。
+
+    同一张图在商品页里常有多个链接/多档分辨率（缩略图、webp 与 jpg 各存一份），
+    字节完全不同但画面一致。sha256 抓完全相同，dHash 抓缩放/重新编码后的近似重复。
+    不可解码时返回 None（调用方按“无法判定”处理，不做去重）。
+    """
+    import hashlib
+
+    try:
+        digest = hashlib.sha256(blob).hexdigest()
+        with Image.open(io.BytesIO(blob)) as img:
+            gray = img.convert("L")
+            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+            small = gray.resize((9, 8), resample)
+            if hasattr(small, "get_flattened_data"):  # Pillow 12+
+                pixels = list(small.get_flattened_data())
+            else:
+                pixels = list(small.getdata())
+        bits = 0
+        for y in range(8):
+            row = y * 9
+            for x in range(8):
+                bits = (bits << 1) | (1 if pixels[row + x] > pixels[row + x + 1] else 0)
+        return digest, bits
+    except Exception:  # noqa: BLE001 — 指纹失败只是少一层去重，绝不阻断扫描
+        return None
+
+
+def is_duplicate(fingerprint: tuple[str, int] | None, seen: list[tuple[str, int]],
+                 max_distance: int = 2) -> bool:
+    """与已保留图片比较：sha256 相同即同图；dHash 汉明距离 ≤ 2 视为缩放/重编码的同一张图。
+
+    阈值取 2 是保守值：不同商品图通常相差十几位以上，只有真正同图才会这么接近。
+    """
+    if fingerprint is None:
+        return False
+    digest, bits = fingerprint
+    for other_digest, other_bits in seen:
+        if digest == other_digest:
+            return True
+        if (bits ^ other_bits).bit_count() <= max_distance:
+            return True
+    return False
+
+
 def save_image(product_id: str, index: int, image_bytes: bytes):
     """把下载/生成的图片落盘（按真实格式定后缀），供报告内嵌与 API 展示。返回文件名。"""
     from ..config import IMAGES_DIR

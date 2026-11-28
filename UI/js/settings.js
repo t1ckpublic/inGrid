@@ -31,6 +31,9 @@
       el('scanner-retry').value = s.scanner.retryCount;
       el('scanner-concurrent').value = s.scanner.concurrentTasks;
       el('scanner-delay').value = s.scanner.requestDelay;
+      el('scanner-max-images').value = s.scanner.maxImages || 24;
+      el('scanner-exclude-urls').value = s.scanner.excludeUrlPatterns || '';
+      el('scanner-exclude-keywords').value = s.scanner.excludeTextKeywords || '';
       el('ui-language').value = (s.ui && s.ui.language) || 'en';
       renderAgentStatus(s.agent.status || 'unknown');
     });
@@ -64,7 +67,10 @@
         timeout: parseInt(val('scanner-timeout'), 10) || 30000,
         retryCount: parseInt(val('scanner-retry'), 10) || 3,
         concurrentTasks: parseInt(val('scanner-concurrent'), 10) || 4,
-        requestDelay: parseInt(val('scanner-delay'), 10) || 500
+        requestDelay: parseInt(val('scanner-delay'), 10) || 500,
+        maxImages: Math.max(1, Math.min(parseInt(val('scanner-max-images'), 10) || 24, 40)),
+        excludeUrlPatterns: val('scanner-exclude-urls'),
+        excludeTextKeywords: val('scanner-exclude-keywords')
       },
       ui: { language: val('ui-language') || 'en' }
     };

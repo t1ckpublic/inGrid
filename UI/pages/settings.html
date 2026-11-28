@@ -163,6 +163,20 @@
               <label class="label" for="scanner-delay" data-i18n="Request delay (ms)">Request delay (ms)</label>
               <input class="input" id="scanner-delay" type="number" min="0" step="50">
             </div>
+            <div class="field">
+              <label class="label" for="scanner-max-images" data-i18n="Max images per scan">Max images per scan</label>
+              <input class="input" id="scanner-max-images" type="number" min="1" max="40">
+            </div>
+            <div class="field">
+              <label class="label" for="scanner-exclude-urls" data-i18n="Excluded image URL patterns">Excluded image URL patterns</label>
+              <textarea class="textarea" id="scanner-exclude-urls" rows="3" placeholder="alicdn.com/tps/" data-i18n-ph="One pattern per line; matched as a case-insensitive substring."></textarea>
+              <span class="hint" data-i18n="Skipped before download — use for platform UI/icons.">Skipped before download — use for platform UI/icons.</span>
+            </div>
+            <div class="field">
+              <label class="label" for="scanner-exclude-keywords" data-i18n="Excluded image text keywords">Excluded image text keywords</label>
+              <textarea class="textarea" id="scanner-exclude-keywords" rows="3" placeholder="中国能效标识" data-i18n-ph="One keyword per line; matched against OCR text and image URL."></textarea>
+              <span class="hint" data-i18n="Skipped after OCR — use for standard labels; images stay in evidence but are not sent to the model.">Skipped after OCR — use for standard labels; images stay in evidence but are not sent to the model.</span>
+            </div>
           </div>
         </div>
 
@@ -198,9 +212,9 @@
 
   <script src="../services/db.js"></script>
   <script src="../services/settingsService.js"></script>
-  <script src="../js/i18n.js"></script>
+  <script src="../js/i18n.js?v=20261128k"></script>
   <script src="../js/common.js"></script>
-  <script src="../js/settings.js"></script>
+  <script src="../js/settings.js?v=20261128k"></script>
   <script>lucide.createIcons();</script>
 </body>
 </html>

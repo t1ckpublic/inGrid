@@ -34,6 +34,16 @@ def _settings_for(task_id: str, task: dict) -> dict:
         _task_settings[task_id] = settings
     return settings
 
+
+def _exclude_rules(settings: dict) -> tuple[list[str], list[str]]:
+    """图片排除规则：URL 子串（下载前）+ OCR 文本关键词（OCR 后）。"""
+    scanner = settings.get("scanner") or {}
+
+    def lines(value) -> list[str]:
+        return [x.strip() for x in str(value or "").splitlines() if x.strip()]
+
+    return [x.lower() for x in lines(scanner.get("excludeUrlPatterns"))], lines(scanner.get("excludeTextKeywords"))
+
 _STAGE_PAUSE = 0.45  # 每个阶段之间的节拍，便于 UI 观察进度
 
 
@@ -702,6 +712,8 @@ def _unified_coverage(settings: dict, mode: str, page: dict,
             name = entry.get("imageId") or "商品图片"
             if entry.get("status") == "completed":
                 checked.append(f"{name}：图片 OCR 文字已送语言模型审查")
+            elif entry.get("status") == "skipped":
+                checked.append(f"{name}：{entry.get('message') or '已排除'}")
             else:
                 warning = f"{name}：图片文字审查 — {entry.get('message', '未完成')}"
                 gaps.append(warning)
@@ -713,6 +725,8 @@ def _unified_coverage(settings: dict, mode: str, page: dict,
             name = entry.get("imageId") or "商品图片"
             if entry.get("status") == "completed":
                 checked.append(f"{name}：独立视觉审查已完成")
+            elif entry.get("status") == "skipped":
+                checked.append(f"{name}：{entry.get('message') or '已排除'}")
             else:
                 warning = f"{name}：视觉审查 — {entry.get('message', '未完成')}"
                 gaps.append(warning)
@@ -808,28 +822,107 @@ def _run_unified(task_id: str, stop: threading.Event) -> None:
             elif name == "Image extraction":
                 rec["_images"] = []
                 rec["_imageFiles"] = []
-                for url in rec["_extracted"].pop("imageUrls", [])[:12]:
+                seen: list[tuple[str, int]] = []
+                duplicate_images = 0
+                small_images = 0
+                failed_images = 0
+                excluded_urls = 0
+                # 每页最多处理多少张（设置 → 扫描器 · 每次扫描最多图片数，默认 24）。
+                # 不先截断链接：同一张图常被挂多个地址（缩略图/原图/webp+jpg），先按内容去重。
+                limit = int((settings.get("scanner") or {}).get("maxImages") or 24)
+                limit = max(1, min(limit, 40))
+                url_patterns, _ = _exclude_rules(settings)
+                candidates = rec["_extracted"].pop("imageUrls", []) or []
+                secondary = rec["_extracted"].pop("secondaryImageUrls", []) or []
+                page["data"]["secondaryImages"] = len(secondary)
+                if not candidates and secondary:
+                    # 页面结构识别不到商品图区域时才退回全页图片（可能含推荐位图）
+                    candidates = secondary
+                    page["data"]["imageSource"] = "fallback_all"
+                page["data"]["imageUrls"] = []
+                for url in candidates:
+                    if len(rec["_images"]) >= limit:
+                        break
+                    low = url.lower()
+                    if any(pattern in low for pattern in url_patterns):
+                        # 平台自身的 UI/图标/脚本素材：下载前直接跳过
+                        excluded_urls += 1
+                        continue
                     blob = fetch.download_image(url)
-                    if blob and ocr.is_image_bytes(blob) and ocr.passes_ocr_prefilter(blob):
-                        fname = ocr.save_image(page["id"], len(rec["_images"]), blob)
-                        rec["_images"].append(blob)
-                        rec["_imageFiles"].append(fname)
+                    if not blob:
+                        failed_images += 1
+                        continue
+                    # 真实图片 + OCR 预过滤（剔除图标/小图，仅商品介绍图进入 OCR）
+                    if not (ocr.is_image_bytes(blob) and ocr.passes_ocr_prefilter(blob)):
+                        small_images += 1
+                        continue
+                    fingerprint = ocr.content_fingerprint(blob)
+                    if ocr.is_duplicate(fingerprint, seen):
+                        duplicate_images += 1
+                        continue
+                    if fingerprint:
+                        seen.append(fingerprint)
+                    fname = ocr.save_image(page["id"], len(rec["_images"]), blob)
+                    rec["_images"].append(blob)
+                    rec["_imageFiles"].append(fname)
+                    page["data"]["imageUrls"].append(url)
                 page["data"]["images"] = len(rec["_images"])
                 page["data"]["imageFiles"] = rec["_imageFiles"]
+                page["data"]["candidateImages"] = len(candidates)
+                page["data"]["imageLimit"] = limit
+                if duplicate_images:
+                    # 报告里说明去重过，避免“图片数量比页面少”看起来像漏抓
+                    page["data"]["duplicateImages"] = duplicate_images
+                if excluded_urls:
+                    page["data"]["excludedUrlImages"] = excluded_urls
+                logging.getLogger("engine").info(
+                    "image extraction: candidates=%d secondary=%d kept=%d duplicate=%d small_or_invalid=%d "
+                    "download_failed=%d excluded_url=%d limit=%d",
+                    len(candidates), len(secondary), len(rec["_images"]), duplicate_images,
+                    small_images, failed_images, excluded_urls, limit,
+                )
             elif name == "OCR processing":
                 # 仅保留识别到文字的块（无文字的样式图不进结果）；imageId 与 _images 顺序对齐；
                 # 入库补 status=completed：ocr_image 原始结果不带状态字段，报告会显示「状态未知」
+                ocr_all: dict[str, dict] = {}
+                for idx, blob in enumerate(rec.get("_images", [])):
+                    image_id = f"IMG-{idx + 1}"
+                    result = ocr.ocr_image(blob, image_id, settings)
+                    if result:
+                        ocr_all[image_id] = result
                 page["ocr"] = [
-                    {**r, "status": "completed"} for idx, blob in enumerate(rec.get("_images", []))
-                    if (r := ocr.ocr_image(blob, f"IMG-{idx + 1}", settings)) and r["text"]
+                    {**result, "status": "completed"}
+                    for image_id, result in ocr_all.items() if result.get("text")
                 ]
+                # OCR 之后按关键词排除标准标签（能效标识等）：图片仍留在证据里，只是不送模型审查
+                _, text_keywords = _exclude_rules(settings)
+                image_urls = page["data"].get("imageUrls") or []
+                excluded: list[dict] = []
+                for idx in range(len(rec.get("_images", []))):
+                    image_id = f"IMG-{idx + 1}"
+                    text = (ocr_all.get(image_id) or {}).get("text") or ""
+                    url = image_urls[idx] if idx < len(image_urls) else ""
+                    hit = next((kw for kw in text_keywords
+                                if kw.lower() in text.lower() or kw.lower() in url.lower()), "")
+                    if hit:
+                        excluded.append({"imageId": image_id, "reason": f"匹配排除关键词“{hit}”"})
+                if excluded:
+                    page["data"]["excludedImages"] = excluded
             elif name == "Image text analysis":
                 # OCR 图片文字送语言模型（未配置语言模型时如实记录 not_configured）。
                 # page["ocr"] 只含识别到文字的块（无文字图片在 OCR processing 已过滤）。
+                excluded_reasons = {e["imageId"]: e["reason"]
+                                    for e in page["data"].get("excludedImages") or []}
                 for result in page.get("ocr") or []:
                     if _stopped(stop):
                         abort()
                         return
+                    if result["imageId"] in excluded_reasons:
+                        page["textReview"].append({
+                            "imageId": result["imageId"], "status": "skipped",
+                            "message": "已排除：" + excluded_reasons[result["imageId"]],
+                        })
+                        continue
                     extra, state = image_review.model_review(None, result["imageId"], page, result["text"],
                                                              task["platform"], settings, "llm", lambda: db.uid("FND"))
                     page["textReview"].append(state)
@@ -838,13 +931,21 @@ def _run_unified(task_id: str, stop: threading.Event) -> None:
                     if not checkpoint():
                         return
             elif name == "Image visual analysis":
-                # 所有提取到的图片送视觉模型（带 OCR 文字作上下文）
+                # 所有提取到的图片送视觉模型（带 OCR 文字作上下文），排除项不送审
                 ocr_by_id = {r["imageId"]: r for r in page.get("ocr") or []}
+                excluded_reasons = {e["imageId"]: e["reason"]
+                                    for e in page["data"].get("excludedImages") or []}
                 for idx, blob in enumerate(rec.get("_images", [])):
                     if _stopped(stop):
                         abort()
                         return
                     image_id = f"IMG-{idx + 1}"
+                    if image_id in excluded_reasons:
+                        page["vision"].append({
+                            "imageId": image_id, "status": "skipped",
+                            "message": "已排除：" + excluded_reasons[image_id],
+                        })
+                        continue
                     text = (ocr_by_id.get(image_id) or {}).get("text") or ""
                     extra, state = image_review.model_review(blob, image_id, page, text,
                                                              task["platform"], settings, "vision", lambda: db.uid("FND"))

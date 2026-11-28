@@ -582,7 +582,7 @@ _CURRENCY_SYMBOL = {
 _BG_URL = re.compile(r"url\(\s*['\"]?([^)'\"\s]+)")
 
 # 商品图集输出上限：商品图/图文详情图优先在前，够用即可（下游 OCR 前还会按尺寸预筛）
-_IMAGE_LIMIT = 24
+_IMAGE_LIMIT = 40
 
 
 def _image_key(url: str) -> str:
@@ -1565,8 +1565,9 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
     page_source = b["page"] if parser.seen_content_region else parser.text_parts
     page_text = _filter_chrome(" ".join(_dedup_keep_order(page_source)))[:3000]
 
-    # 图集输出：商品图/图文详情图（primary）优先在前，其余页面装饰图垫后；
-    # 这样下游截取窗口（12 张）先被真正的商品图/图文详情图占满，评论图/头像/店铺装修不再挤占。
+    # 图集输出：只把商品图/图文详情图（primary）交给下游审查。
+    # others 是页面其他区域的图（推荐位、店铺装修、评论图等），其中可能混入其他商品；
+    # 仅在 primary 为空时作为兜底（见 engine Image extraction）。
     # 缩略图已在收集时按尺寸下限剔除，同图多分辨率已折叠为最大那张。
     primary = [u for u, keep in zip(parser.images, parser.image_hints) if keep]
     others = [u for u, keep in zip(parser.images, parser.image_hints) if not keep]
@@ -1583,7 +1584,8 @@ def extract_product(html: str, url: str) -> dict[str, Any]:
         "specs": [],
         "images": len(parser.images),
         "pageText": page_text,
-        "imageUrls": (primary + others)[:_IMAGE_LIMIT],
+        "imageUrls": primary[:_IMAGE_LIMIT],
+        "secondaryImageUrls": others[:_IMAGE_LIMIT],
         "platformProfile": (profile or {}).get("name", "generic"),
     }
 

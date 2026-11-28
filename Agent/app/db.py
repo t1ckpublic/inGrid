@@ -535,7 +535,16 @@ DEFAULT_SETTINGS = {
     "vision": {"provider": "OpenAI-compatible", "apiKey": "", "baseUrl": "", "model": ""},
     "ocr": {"provider": "Built-in RapidOCR", "apiKey": "", "baseUrl": "", "model": "ch_PP-OCRv4"},
     "agent": {"endpoint": "http://agent:8000", "apiKey": "", "status": "unknown"},
-    "scanner": {"timeout": 30000, "retryCount": 3, "concurrentTasks": 4, "requestDelay": 500},
+    "scanner": {
+        "timeout": 30000, "retryCount": 3, "concurrentTasks": 4, "requestDelay": 500,
+        # 每页最多保留多少张不重复商品图（图片审查耗时与数量成正比；解析器上限 40）
+        "maxImages": 24,
+        # 图片排除规则（每行一条，大小写不敏感的子串匹配）：
+        # URL 规则在下载前生效，用于平台自身的 UI/图标素材；文本关键词在 OCR 后生效，
+        # 用于标准标签（能效标识等）——排除的图片仍保留在证据中，但不送模型审查。
+        "excludeUrlPatterns": "alicdn.com/tps/\nassets.alicdn.com\n/s.gif\niconfont",
+        "excludeTextKeywords": "中国能效标识\n能效标识\nCHINA ENERGY LABEL\nENERGY LABEL",
+    },
     # 多配置模型池：同一类型可保存多条配置，由优先级轮询并支持故障转移（见 pipeline/model_pool.py）
     "modelPool": {"enabled": False},
 }
@@ -658,6 +667,10 @@ def get_settings(user_id: str | None = None) -> dict:
         vision = settings.setdefault("vision", {})
         for key, val in DEFAULT_SETTINGS["vision"].items():
             vision.setdefault(key, val)
+        # 旧版本保存的 scanner 只有 timeout/retry 等字段：补齐新增项（图片上限、排除规则）
+        scanner = settings.setdefault("scanner", {})
+        for key, val in DEFAULT_SETTINGS["scanner"].items():
+            scanner.setdefault(key, val)
         for key, val in ENV_VISION.items():
             if val and not vision.get(key):
                 vision[key] = val
