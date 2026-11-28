@@ -474,7 +474,10 @@ def llm_review(texts: dict[str, str], platform: str, settings: dict, make_id) ->
         {"role": "user", "content": f"{hint_block}目标平台：{platform or 'Amazon（默认美国站）'}\n\n【待审查文案】\n{joined}"},
     ]
     try:
-        raw = chat(messages, settings, source="review")
+        # 推理型模型的 reasoning 与 content 共享 max_tokens：默认 4096 会让页面文案
+        # 审查的 JSON 被截断（finish_reason=length），解析失败后静默退回空结果。
+        # 与 adjudicate/rewrite 保持同一预算。
+        raw = chat(messages, settings, max_tokens=16384, source="review")
     except (httpx.HTTPError, KeyError, json.JSONDecodeError):
         return []
 
