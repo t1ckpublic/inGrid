@@ -9,6 +9,172 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist-mono@5/index.css">
     <link rel="stylesheet" href="../css/app.css">
+    <style>
+      /* 报告页：复核清单式排版（与导出的 HTML 报告保持同一套视觉） */
+      .page-head { display: none; }
+      .content { padding-top: 18px; }
+      .rd-hero {
+        background: #173f3d; color: #fff; border-radius: 14px;
+        padding: clamp(20px, 3vw, 32px); margin-bottom: 12px;
+      }
+      .rd-hero .rd-kicker {
+        color: #bcdacf; font-size: 13px;
+        font-family: var(--font-mono, "Geist Mono", Consolas, monospace);
+      }
+      .rd-hero h1 {
+        font-size: clamp(24px, 3vw, 34px); line-height: 1.25; margin: 12px 0 8px;
+        letter-spacing: -0.02em; color: #fff; font-weight: 700;
+      }
+      .rd-hero .rd-product { color: #d6e4df; font-size: 14px; margin: 0; }
+      .rd-verdict { border-top: 1px solid #597973; margin-top: 16px; padding-top: 14px; font-size: 15px; }
+      .rd-verdict b { color: #ffda9c; margin-right: 12px; }
+      .rd-hero, #report-view { min-width: 0; }
+      /* #report-view 是 grid：默认列宽取子项 min-content，指标卡会把整页撑宽 */
+      #report-view { grid-template-columns: minmax(0, 1fr); }
+      .rd-jump { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 12px; min-width: 0; }
+      .rd-jump a { color: #d9f3dc; font-weight: 600; font-size: 14px; text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+      .rd-jump a:hover { text-decoration: underline; }
+
+      .rd-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin: 12px 0; }
+      .rd-metric { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
+      .rd-num { display: block; font-size: 26px; font-weight: 650; color: var(--primary); line-height: 1.2; }
+      .rd-metric small { color: var(--muted-foreground); font-size: 12px; }
+
+      .rd-note {
+        background: color-mix(in srgb, var(--sev-medium) 12%, var(--card));
+        border: 1px solid color-mix(in srgb, var(--sev-medium) 35%, var(--border));
+        color: var(--foreground); padding: 12px 16px; border-radius: 8px; margin: 10px 0; font-size: 14px;
+      }
+      .rd-note a { color: var(--primary); text-decoration: underline; margin-left: 6px; }
+
+      .rd-panel, .rd-list, #rd-issues { background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+      .rd-panel { padding: 18px 22px; margin: 14px 0; }
+      #rd-issues { padding: 18px 22px 6px; margin: 14px 0; }
+      .rd-panel h2, #rd-issues h2 { font-size: 21px; margin: 0 0 6px; color: var(--foreground); }
+      .rd-panel h3 { font-size: 15px; margin: 14px 0 4px; color: var(--foreground); }
+      .rd-panel p, #rd-issues p { margin: 6px 0; color: var(--foreground); font-size: 14px; }
+      .rd-panel ul, .rd-panel ol { margin: 6px 0 6px 20px; padding: 0; font-size: 14px; }
+      .rd-panel li { margin: 5px 0; }
+      .rd-muted { color: var(--muted-foreground); }
+      .rd-fine { font-size: 13px; }
+
+      .rd-tools { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin: 12px 0; }
+      .rd-tools input { width: min(280px, 100%); }
+      .rd-tools .select { width: auto; min-width: 132px; }
+      .rd-tools .input, .rd-tools .select { background: var(--card); }
+      .rd-tools output { margin-left: auto; color: var(--muted-foreground); font-size: 13px; }
+
+      .rd-list { overflow: hidden; }
+      .rd-issue { border-top: 1px solid var(--border); }
+      .rd-issue:first-child { border-top: 0; }
+      .rd-issue > summary {
+        list-style: none; display: grid; grid-template-columns: 56px 1fr 20px;
+        gap: 12px; align-items: center; padding: 14px 17px; cursor: pointer;
+      }
+      .rd-issue > summary::-webkit-details-marker { display: none; }
+      .rd-issue > summary:hover, .rd-issue[open] > summary { background: var(--muted); }
+      .rd-issue-main strong { display: block; line-height: 1.45; color: var(--foreground); }
+      .rd-issue-main small { display: block; font-size: 12px; color: var(--muted-foreground); margin-top: 3px; }
+      .rd-chev { font-size: 20px; color: var(--muted-foreground); transition: transform .15s ease; }
+      .rd-issue[open] .rd-chev { transform: rotate(180deg); }
+      .rd-body { padding: 3px 18px 18px; }
+
+      /* 折叠附录：图片证据 / 发现索引 */
+      .rd-appendix > summary {
+        list-style: none; cursor: pointer; display: flex; align-items: center;
+        justify-content: space-between; gap: 12px;
+        font-size: 21px; font-weight: 650; color: var(--foreground);
+      }
+      .rd-appendix > summary::-webkit-details-marker { display: none; }
+      .rd-appendix > summary:hover { color: var(--primary); }
+      .rd-appendix[open] > summary { margin-bottom: 8px; }
+      .rd-appendix[open] > summary .rd-chev { transform: rotate(180deg); }
+      .rd-appendix-actions { display: flex; align-items: center; gap: 10px; }
+      .rd-toggle-all {
+        border: 1px solid var(--border); background: var(--card); color: var(--foreground);
+        border-radius: 6px; padding: 4px 10px; font-size: 13px; line-height: 1.4; cursor: pointer;
+      }
+      .rd-toggle-all:hover { border-color: var(--primary); color: var(--primary); }
+
+      .rd-tier {
+        display: inline-block; text-align: center; font-size: 12px; font-weight: 650;
+        border-radius: 4px; padding: 3px 6px; white-space: nowrap;
+        background: color-mix(in srgb, var(--sev-info) 16%, var(--muted)); color: var(--sev-info);
+      }
+      .rd-tier.crit { background: color-mix(in srgb, var(--sev-critical) 18%, var(--muted)); color: var(--sev-critical); }
+      .rd-tier.high { background: color-mix(in srgb, var(--sev-high) 18%, var(--muted)); color: var(--sev-high); }
+      .rd-tier.medium { background: color-mix(in srgb, var(--sev-medium) 20%, var(--muted)); color: color-mix(in srgb, var(--sev-medium) 70%, var(--foreground)); }
+      .rd-tier.low { background: color-mix(in srgb, var(--sev-low) 18%, var(--muted)); color: color-mix(in srgb, var(--sev-low) 70%, var(--foreground)); }
+      .rd-tier.info { background: color-mix(in srgb, var(--sev-info) 16%, var(--muted)); color: var(--sev-info); }
+
+      .rd-evidence {
+        border-left: 3px solid var(--primary); background: var(--muted);
+        padding: 10px 14px; margin: 12px 0; border-radius: 0 6px 6px 0;
+      }
+      .rd-evidence b, .rd-body dt { font-size: 13px; color: var(--muted-foreground); }
+      .rd-evidence p { margin: 2px 0; }
+      .rd-evidence a { display: inline-block; margin: 2px 6px 2px 0; font-family: var(--font-mono, Consolas, monospace); font-size: 13px; }
+      .rd-body dl { display: grid; grid-template-columns: 72px 1fr; gap: 7px 12px; margin: 0; }
+      .rd-body dt { font-weight: 700; }
+      .rd-body dd { margin: 0; font-size: 14px; }
+
+      .rd-cover-dl { display: grid; grid-template-columns: 88px 1fr; gap: 10px 16px; margin: 6px 0 0; }
+      .rd-cover-dl dt { font-weight: 700; color: var(--muted-foreground); font-size: 13px; }
+      .rd-cover-dl dd { margin: 0; font-size: 14px; line-height: 1.7; }
+      .rd-cover-dl a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+      .rd-coverage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin: 10px 0; }
+      .rd-coverage-grid h3 { margin: 0 0 4px; font-size: 13px; color: var(--muted-foreground); }
+      .rd-coverage-grid ul { margin: 0; padding-left: 18px; }
+      .rd-gap h3 { color: var(--sev-high); }
+      .rd-caveat {
+        margin-top: 12px; padding: 10px 12px; font-size: 13px;
+        border-left: 3px solid var(--sev-high);
+        background: color-mix(in srgb, var(--sev-high) 8%, var(--card));
+      }
+
+      .rd-image { border-top: 1px solid var(--border); padding: 4px 0; }
+      .rd-image:first-of-type { border-top: 0; }
+      .rd-image > summary { cursor: pointer; font-size: 14px; padding: 10px 0; font-weight: 600; }
+      .rd-image .rd-shot { margin: 8px 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; max-width: 420px; background: var(--muted); }
+      .rd-image .rd-shot img { display: block; width: 100%; height: auto; }
+      .rd-mini { margin: 8px 0 0; padding-left: 18px; }
+      .rd-mini li { margin: 5px 0; font-size: 14px; }
+
+      .rd-scroll { overflow-x: auto; }
+      .rd-scroll table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: 13px; }
+      .rd-nowrap { white-space: nowrap; }
+      /* 索引里的编号/图片/复核事项链接使用链接色，避免继承正文颜色 */
+      #rd-audit a { color: #00695b; text-decoration: underline; text-underline-offset: 3px; }
+      #rd-audit a:hover { color: #004f45; }
+      html.dark #rd-audit a { color: #7fd8cc; }
+      html.dark #rd-audit a:hover { color: #a9e8df; }
+      .rd-scroll td, .rd-scroll th { text-align: left; border-bottom: 1px solid var(--border); padding: 8px; vertical-align: top; }
+      .rd-scroll thead { background: var(--muted); }
+      .rd-scroll th { white-space: nowrap; color: var(--muted-foreground); }
+
+      .rd-copybox { background: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-top: 10px; font-size: 14px; }
+      .rd-copybox strong { display: block; margin-bottom: 6px; font-size: 13px; color: var(--muted-foreground); }
+
+      @media (max-width: 720px) {
+        .rd-issue > summary { grid-template-columns: 48px 1fr 14px; gap: 8px; padding: 12px 10px; }
+        .rd-panel, #rd-issues { padding: 14px; }
+        .rd-tools output { margin-left: 0; }
+        .rd-body dl { grid-template-columns: 58px 1fr; }
+        .rd-cover-dl { grid-template-columns: 64px 1fr; }
+        .rd-body { padding: 3px 10px 14px; }
+      }
+      @media print {
+        .sidebar, .topbar, .rd-tools, .rd-chev, .rd-jump, .rd-toggle-all { display: none !important; }
+        .main, .content { margin: 0 !important; padding: 0 !important; }
+        .rd-hero { color: #172e32 !important; background: #fff !important; border: 1px solid #aaa; }
+        .rd-hero h1, .rd-hero .rd-product { color: #172e32 !important; }
+        .rd-verdict { border-color: #aaa; }
+        details > summary { list-style: none; }
+        details:not([open]) > *:not(summary) { display: block !important; }
+        .rd-issue, .rd-image, tr { break-inside: avoid; }
+        .rd-panel, .rd-list, #rd-issues { border-color: #aaa; }
+      }
+    </style>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.1/dist/index.global.js"></script>
     <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
     <style type="text/tailwindcss">
@@ -119,7 +285,7 @@
   <script src="../services/settingsService.js"></script>
   <script src="../js/i18n.js"></script>
   <script src="../js/common.js"></script>
-  <script src="../js/report-detail.js"></script>
+  <script src="../js/report-detail.js?v=20261128l"></script>
   <script>lucide.createIcons();</script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 /* inGrid — Report detail page controller.
- * Renders scan info, statistics, product list, OCR and findings.
+ * 报告页按“复核清单”组织：概览 → 复核清单（可搜索/筛选）→ 扫描覆盖 →
+ * 图片证据 → 发现索引；每条发现是一张可展开的卡片。
  */
 (function () {
   'use strict';
@@ -16,51 +17,90 @@
 
   var taskId = new URLSearchParams(window.location.search).get('id');
 
-  function findingCard(f) {
-    var sev = (f.severity || 'info').toLowerCase();
-    return '<div class="finding ' + sev + '">' +
-      '<div class="finding-head">' +
-      '  <div class="stack"><span class="finding-title">' + ui.esc(f.title) + '</span>' +
-      '    <span class="tag">' + ui.esc(f.category) + '</span></div>' +
-      '  <div class="flex items-center gap-2">' + ui.sevBadge(f.severity) + '<span class="tag">' + ui.esc(f.status) + '</span></div>' +
-      '</div>' +
-      '<p class="finding-body" style="margin:0">' + ui.esc(f.description) + '</p>' +
-      '<div class="evidence">' + ui.esc(f.evidence) + '</div>' +
-      '<div class="kv">' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Regulation') + '</span><span class="kv-val">' + ui.esc(f.regulation) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Source') + '</span><span class="kv-val mono">' + ui.esc(f.source) + '</span></div>' +
-      (f.imageId ? '  <div class="kv-item"><span class="kv-key">' + t('Source Image') + '</span><span class="kv-val mono">' + ui.esc(f.imageId) + '</span></div>' : '') +
-      (f.source === 'vision' ? '  <div class="kv-item"><span class="kv-key">' + t('Evidence Check') + '</span><span class="kv-val">' + t('Visual risk flagged — human review required') + '</span></div>' : '') +
-      '  <div class="kv-item full"><span class="kv-key">' + t('Recommendation') + '</span><span class="kv-val">' + ui.esc(f.recommendation) + '</span></div>' +
-      '</div>' +
-      '</div>';
+  /* ---------- 等级 ---------- */
+  var SEV_ORDER = { Critical: 0, High: 1, Medium: 2, Low: 3, Info: 4 };
+  var SEV_CLASS = { Critical: 'crit', High: 'high', Medium: 'medium', Low: 'low', Info: 'info' };
+  var SEV_LABEL = { Critical: '严重', High: '高', Medium: '中', Low: '低', Info: '提示' };
+
+  function sevClass(s) { return SEV_CLASS[s] || 'info'; }
+  function sevLabel(s) { return SEV_LABEL[s] || '提示'; }
+
+  function worst(findings) {
+    var best = 'Info';
+    (findings || []).forEach(function (f) {
+      if (SEV_ORDER[f.severity] !== undefined && SEV_ORDER[f.severity] < SEV_ORDER[best]) best = f.severity;
+    });
+    return best;
   }
 
-  /* ---------- LLM 输入规则快照提示（Improvement.md 5.2：向用户提示原因） ---------- */
-  function llmRulesRow(task) {
-    var lr = task.llmRules;
-    if (!lr || !lr.status) return '';
-    var val;
-    if (lr.status === 'matched' && lr.matched && lr.matched.length) {
-      val = lr.matched.map(function (m) { return ui.esc(m.name) + ' <span class="meta">v' + m.version + '</span>'; }).join('、');
-    } else {
-      val = ui.esc(lr.reason || t('Default configuration'));
-    }
-    return '<div class="kv-item full"><span class="kv-key">' + t('LLM Input Rules') + '</span><span class="kv-val">' + val + '</span></div>';
+  function sortedFindings(findings) {
+    return (findings || []).slice().sort(function (a, b) {
+      var x = SEV_ORDER[a.severity] === undefined ? 9 : SEV_ORDER[a.severity];
+      var y = SEV_ORDER[b.severity] === undefined ? 9 : SEV_ORDER[b.severity];
+      return x - y;
+    });
   }
 
-  function renderFindings(findings) {
-    if (!findings || !findings.length) {
-      return '<div class="empty"><i class="ic ic-lg" data-lucide="shield-check"></i><span>' + t('No compliance findings') + '</span></div>';
-    }
-    var html = '<div class="stack">';
-    for (var i = 0; i < findings.length; i++) html += findingCard(findings[i]);
-    return html + '</div>';
+  /* 概览结论：按发现对象给出可执行的核实建议（与参考稿一致，如“建议核实屏幕、处理器和赠礼条件…”） */
+  var TOPIC_RULES = [
+    ['屏幕', /4K|分辨率|屏幕|1080|护眼/i],
+    ['处理器', /i9|i7|酷睿|CPU|处理器|英特尔|Intel Core/i],
+    ['赠礼条件', /赠礼|赠品|好礼|礼品|评价|六选二|促销|赠送/i],
+    ['资质与认证', /CCC|认证|能效|证书|检测报告|资质/i],
+    ['品牌与素材', /商标|品牌|Intel|Adobe|游戏|软件|素材|授权/i],
+    ['规格标注', /内存|硬盘|存储|48\+2TB|规格/i],
+    ['电池续航', /电池|续航|待机|快充|mAh/i],
+    ['比较性表述', /比较|别家|最好|第一|绝对|顶级/i]
+  ];
+
+  function adviceFor(level, findings) {
+    var pool = (findings || []).filter(function (f) {
+      return f.severity === 'Critical' || f.severity === 'High';
+    });
+    if (!pool.length) pool = findings || [];
+    var text = pool.map(function (f) {
+      return [f.title, f.description, f.category, (f.categories || []).join(' ')].filter(Boolean).join(' ');
+    }).join('\n');
+    var topics = TOPIC_RULES.filter(function (rule) { return rule[1].test(text); })
+      .map(function (rule) { return rule[0]; }).slice(0, 3);
+    if (!topics.length) return levelAction(level);
+    var phrase = topics.length > 1
+      ? topics.slice(0, -1).join('、') + '和' + topics[topics.length - 1]
+      : topics[0];
+    if (level === 'Critical' || level === 'High') return '建议核实' + phrase + '，完成复核后再上架。';
+    if (level === 'Medium') return '建议核实' + phrase + '后再上架。';
+    if (level === 'Low') return '建议优化' + phrase + '，降低被平台压权重的风险。';
+    return '未发现规则库内风险；这不代表已核实授权或法律合规。';
   }
 
-  /* ---------- 图片与 OCR 渲染辅助 ---------- */
+  function levelAction(level) {
+    if (level === 'Critical' || level === 'High') return '不建议上架：先处理高等级问题，整改后重新审查。';
+    if (level === 'Medium') return '暂缓上架：处理中等级问题后可重新评估。';
+    if (level === 'Low') return '可上架但建议优化低等级与提示项，降低被平台压权重的风险。';
+    return '未发现规则库内风险；这不代表已核实授权或法律合规。';
+  }
+
+  /* ---------- 图片 ---------- */
   function imageUrl(p, file) {
     return '/api/products/' + encodeURIComponent(p.id) + '/images/' + encodeURIComponent(file);
+  }
+
+  function imageFiles(p) {
+    return (p && p.data && p.data.imageFiles) || [];
+  }
+
+  function byImageId(list, id) {
+    return (list || []).filter(function (x) { return x.imageId === id; })[0];
+  }
+
+  var STATUS_LABEL = {
+    completed: '已审', failed: '失败', not_configured: '未配置',
+    pending: '未完成', running: '进行中', skipped: '跳过', not_needed: '无需审查'
+  };
+
+  function statusLabel(item) {
+    if (!item) return '未记录';
+    return STATUS_LABEL[item.status] || item.status || '未记录';
   }
 
   /* 图片加载后按真实宽高比切换框型：横图宽框、竖图高框、方图保持默认 */
@@ -83,10 +123,6 @@
     }
   }
 
-  function imageFiles(p) {
-    return (p && p.data && p.data.imageFiles) || [];
-  }
-
   /* 有实际识别内容的 OCR 块（过滤无可读文字的图片，避免显示 unknown 空卡） */
   function visibleOcr(p) {
     return (p.ocr || []).filter(function (o) {
@@ -94,7 +130,6 @@
     });
   }
 
-  /* OCR 块 imageId（IMG-N）→ 对应图片文件（与后端保存顺序一一对应） */
   function ocrImageFile(p, imageId) {
     var files = imageFiles(p);
     var m = /(\d+)\s*$/.exec(imageId || '');
@@ -102,33 +137,365 @@
     return (idx >= 0 && idx < files.length) ? files[idx] : null;
   }
 
-  function renderOcr(p) {
-    var blocks = visibleOcr(p);
-    if (!blocks.length) return '';
-    var html = '<div class="ocr-grid">';
-    for (var i = 0; i < blocks.length; i++) {
-      var o = blocks[i];
-      var regions = '';
-      for (var j = 0; j < (o.regions || []).length; j++) {
-        var r = o.regions[j];
-        regions += '<span class="region-chip">' + ui.esc(r.text) + ' <b class="num">' + Math.round((r.confidence || 0) * 100) + '%</b></span>';
-      }
-      var file = ocrImageFile(p, o.imageId);
-      var thumb = file
-        ? '<div class="thumb"><img src="' + ui.esc(imageUrl(p, file)) + '" alt="' + ui.esc(o.imageId) + '" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block"></div>'
-        : '<div class="thumb"><i class="ic" data-lucide="scan-line"></i></div>';
-      html += '<div class="ocr-card">' +
-        thumb +
-        '<div class="ocr-meta"><span>' + ui.esc(o.imageId) + '</span><span>' + ui.esc(o.language) + ' · ' + Math.round((o.confidence || 0) * 100) + '%</span></div>' +
-        '<div class="ocr-text">' + ui.esc(o.text) + '</div>' +
-        '<div class="summary-strip">' + regions + '</div>' +
-        '</div>';
-    }
-    return html + '</div>';
+  function shortTitle(text, limit) {
+    var s = String(text || '').trim();
+    return s.length > limit ? s.slice(0, limit) + '…' : s;
   }
 
+  var SOURCE_LABEL = { rules: '规则', ocr: '图片文字', vision: '视觉', llm: '语言模型' };
+
+  function sourceLabel(s) {
+    return SOURCE_LABEL[s] || s || '';
+  }
+
+  /* ---------- 概览 ---------- */
+  function heroBlock(opts) {
+    var top = (opts.top || []).slice(0, 3);
+    var jumps = top.map(function (item) {
+      return '<a href="#' + item.anchor + '">查看 ' + ui.esc(shortTitle(item.title, 16)) + '</a>';
+    }).join('');
+    return '<section class="rd-hero">' +
+      '<span class="rd-kicker">商品合规审查　/　' + ui.esc(opts.scanId) + '</span>' +
+      '<h1>' + ui.esc(opts.title) + '</h1>' +
+      (opts.productLine ? '<p class="rd-product">' + ui.esc(opts.productLine) + '</p>' : '') +
+      '<div class="rd-verdict"><b>整体风险：' + ui.esc(sevLabel(opts.level)) + '</b>' + ui.esc(opts.action) + '</div>' +
+      (jumps ? '<div class="rd-jump">' + jumps + '</div>' : '') +
+      '</section>';
+  }
+
+  function metricStrip(findings, products) {
+    var counts = { Critical: 0, High: 0, Medium: 0, Low: 0, Info: 0 };
+    (findings || []).forEach(function (f) { if (counts[f.severity] !== undefined) counts[f.severity]++; });
+    var total = (findings || []).length;
+    var cards = '' +
+      '<div class="rd-metric"><span class="rd-num">' + total + '</span><small>本报告的复核事项</small></div>' +
+      '<div class="rd-metric"><span class="rd-num">' + (counts.Critical + counts.High) + '</span><small>高等级问题 · 优先处理</small></div>' +
+      '<div class="rd-metric"><span class="rd-num">' + counts.Medium + '</span><small>中等级问题</small></div>' +
+      '<div class="rd-metric"><span class="rd-num">' + (counts.Low + counts.Info) + '</span><small>低等级 / 提示项</small></div>';
+    var totalImages = 0, doneImages = 0;
+    (products || []).forEach(function (p) {
+      imageFiles(p).forEach(function (_, i) {
+        var id = 'IMG-' + (i + 1);
+        totalImages++;
+        var v = byImageId(p.vision, id);
+        if (v && v.status === 'completed') doneImages++;
+      });
+    });
+    if (totalImages) {
+      cards += '<div class="rd-metric"><span class="rd-num">' + doneImages + ' / ' + totalImages +
+        '</span><small>已完成独立视觉审查的图片</small></div>';
+    }
+    return '<div class="rd-metrics">' + cards + '</div>';
+  }
+
+  function coverageNote(coverage) {
+    if (!coverage || coverage.complete !== false) return '';
+    var warnings = (coverage.warnings || []).slice(0, 3).join('；') || '部分检查未完成';
+    return '<div class="rd-note"><b>扫描覆盖有缺口。</b> ' + ui.esc(warnings) +
+      '。请补看缺口部分，再决定是否通过。<a href="#rd-coverage">查看扫描覆盖</a></div>';
+  }
+
+  /* ---------- 复核清单 ---------- */
+  function findingImages(f) {
+    if (f.images && f.images.length) return f.images;
+    return f.imageId ? [f.imageId] : [];
+  }
+
+  function reviewCard(f, index) {
+    var id = 'R-' + String(index + 1).padStart(3, '0');
+    var sev = f.severity || 'Info';
+    var merged = (f.mergedCount || 1) > 1 ? ('已合并 ' + f.mergedCount + ' 条重复发现') : '';
+    var categories = (f.categories && f.categories.length) ? f.categories.join(' / ') : f.category;
+    var meta = [id, categories, f.source ? ('来源 ' + sourceLabel(f.source)) : '', merged].filter(Boolean).join(' · ');
+    var imageLink = findingImages(f).map(function (image) {
+      return '<a href="#rd-img-' + ui.esc(String(image).replace('IMG-', '')) + '">' + ui.esc(image) + '</a>';
+    }).join('');
+    var evidence = f.evidence || f.description || '（未记录具体证据）';
+    var body = '<div class="rd-evidence"><b>证据</b><p>' + ui.esc(evidence) + '</p>' + imageLink + '</div><dl>';
+    if (f.description && f.description !== evidence) body += '<dt>问题</dt><dd>' + ui.esc(f.description) + '</dd>';
+    body += '<dt>处理建议</dt><dd>' + ui.esc(f.recommendation || '请人工复核后整改') + '</dd>';
+    if (f.regulation) body += '<dt>法规依据</dt><dd>' + ui.esc(f.regulation) + '</dd>';
+    body += '</dl>';
+    return '<details class="rd-issue" id="' + id + '" data-sev="' + ui.esc(sev) + '">' +
+      '<summary><span class="rd-tier ' + sevClass(sev) + '">' + ui.esc(sevLabel(sev)) + '</span>' +
+      '<span class="rd-issue-main"><strong>' + ui.esc(f.title || f.description || '未命名发现') + '</strong>' +
+      '<small>' + ui.esc(meta) + '</small></span><span class="rd-chev" aria-hidden="true">⌄</span></summary>' +
+      '<div class="rd-body">' + body + '</div></details>';
+  }
+
+  function reviewSection(findings) {
+    if (!findings.length) {
+      return '<section class="rd-panel" id="rd-issues"><h2>复核清单</h2>' +
+        '<p>未发现规则库内风险。未发现风险不代表已核实授权或法律合规。</p></section>';
+    }
+    return '<section id="rd-issues"><h2>复核清单</h2>' +
+      '<p class="rd-muted rd-fine">每条可展开查看证据、处理建议与法规依据。编号 R 对应复核事项，“发现索引”中的 F 编号对应原始发现。</p>' +
+      '<div class="rd-tools">' +
+      '<input id="rd-query" class="input" type="search" placeholder="搜索问题、证据或编号" aria-label="搜索复核事项">' +
+      '<select id="rd-sev" class="select" aria-label="按等级筛选"><option value="">全部等级</option>' +
+      '<option value="Critical">严重</option><option value="High">高</option>' +
+      '<option value="Medium">中</option><option value="Low">低</option><option value="Info">提示</option></select>' +
+      '<button id="rd-clear" type="button" class="btn btn-ghost">清除筛选</button>' +
+      '<output id="rd-count" aria-live="polite">共 ' + findings.length + ' 项</output></div>' +
+      '<div class="rd-list" id="rd-list">' +
+      findings.map(reviewCard).join('') + '</div>' +
+      '<p id="rd-empty" class="rd-muted" hidden>没有匹配项。可清除筛选或换个关键词。</p></section>';
+  }
+
+  function bindReviewTools() {
+    var list = el('rd-list');
+    if (!list) return;
+    var q = el('rd-query'), sev = el('rd-sev'), out = el('rd-count'), empty = el('rd-empty');
+    var items = Array.prototype.slice.call(list.querySelectorAll('details.rd-issue'));
+    function apply() {
+      var term = (q.value || '').trim().toLowerCase(), s = sev.value, n = 0;
+      items.forEach(function (d) {
+        var ok = (!term || d.textContent.toLowerCase().indexOf(term) >= 0) &&
+          (!s || d.getAttribute('data-sev') === s);
+        d.hidden = !ok;
+        if (ok) n++;
+      });
+      out.textContent = '共 ' + n + ' / ' + items.length + ' 项';
+      if (empty) empty.hidden = n > 0;
+    }
+    q.addEventListener('input', apply);
+    sev.addEventListener('change', apply);
+    el('rd-clear').addEventListener('click', function () { q.value = ''; sev.value = ''; apply(); });
+    apply();
+  }
+
+  /* ---------- 扫描覆盖 ---------- */
+  function joinSentences(items) {
+    return (items || []).map(function (x) {
+      return String(typeof x === 'string' ? x : '').replace(/[。；;]+$/, '');
+    }).filter(Boolean).join('；');
+  }
+
+  function objectLine(task, products) {
+    var page = (products || [])[0] || null;
+    if (task.type === 'images') {
+      var n = 0;
+      (products || []).forEach(function (p) { n += imageFiles(p).length; });
+      return '本地上传商品图片 ' + n + ' 张，按同一商品审查。';
+    }
+    var url = task.target || (page && page.url) || '';
+    var id = (/(?:[?&])id=(\d+)/.exec(url) || [])[1];
+    var sku = (/(?:[?&])skuId=(\d+)/.exec(url) || [])[1];
+    var parts = [];
+    if (id) parts.push('商品 ' + id);
+    if (sku) parts.push('入口链接含 SKU ' + sku);
+    if (!parts.length) parts.push(task.platform ? task.platform + ' 商品页' : '商品页');
+    parts.push('复核时按宣称实际对应的版本核验');
+    var text = parts.join('。');
+    var link = /^https?:\/\//.test(url)
+      ? ' <a href="' + ui.esc(url) + '" target="_blank" rel="noopener">商品原页 ↗</a>' : '';
+    return text + '。' + link;
+  }
+
+  function pathLine(task, coverage) {
+    var parts = [coverage.path || '未注明审查路径'];
+    parts.push('OCR 使用 RapidOCR PP-OCRv4（中英文）');
+    if (task.type === 'unified') parts.push('视觉审查与 LLM + RAG 法规知识库审查');
+    var lr = task.llmRules;
+    parts.push(lr && lr.status === 'matched' && (lr.matched || []).length
+      ? 'LLM 输入规则：' + lr.matched.map(function (m) { return m.name; }).join('、')
+      : 'LLM 输入规则使用默认配置');
+    return joinSentences(parts) + '。';
+  }
+
+  function limitsLine(task, products, coverage) {
+    var total = 0, candidates = 0, duplicates = 0, failed = [], excluded = [];
+    (products || []).forEach(function (p) {
+      var d = p.data || {};
+      candidates += Number(d.candidateImages || 0);
+      duplicates += Number(d.duplicateImages || 0);
+      (d.excludedImages || []).forEach(function (e) {
+        excluded.push(e.imageId + '（' + e.reason + '）');
+      });
+      if (d.excludedUrlImages) excluded.push(d.excludedUrlImages + ' 张平台素材');
+      imageFiles(p).forEach(function (_, i) {
+        var id = 'IMG-' + (i + 1);
+        total++;
+        var v = byImageId(p.vision, id);
+        if (v && v.status !== 'completed' && v.status !== 'not_needed' && v.status !== 'skipped') {
+          failed.push(id + ' 视觉审查未完成（' + (v.message || statusLabel(v)) + '）');
+        }
+      });
+    });
+    var parts = [];
+    if (total) {
+      var detail = total + ' 处图片文字均已送审';
+      if (candidates) {
+        detail = '页面检出 ' + candidates + ' 张图片，去重与尺寸过滤后保留 ' + total + ' 张送审';
+        if (duplicates) detail += '（合并重复 ' + duplicates + ' 张）';
+      }
+      parts.push(detail);
+    }
+    if (excluded.length) parts.push('已排除：' + excluded.join('；'));
+    parts = parts.concat(failed);
+    // 逐图失败已在上面列出，不再重复 IMG-xx 的覆盖警告
+    var gaps = (coverage.not_checked || []).filter(function (x) {
+      return x && !/^IMG-\d+/.test(String(x));
+    });
+    if (gaps.length) parts.push('未覆盖：' + joinSentences(gaps));
+    (coverage.warnings || []).forEach(function (x) {
+      if (!x || /^IMG-\d+/.test(String(x)) || String(x).indexOf('任务未完成') >= 0) return;
+      if (gaps.indexOf(x) < 0) parts.push(x);
+    });
+    return joinSentences(parts) + '。';
+  }
+
+  function rulesLine(task) {
+    var platform = task.platform || '目标平台';
+    return '以本商品的平台（' + platform + '）、类目、销售地区及活动时间核对有效规则；' +
+      '发现中引用的法规需先确认适用场景。建议复核商品描述、知识产权、促销评价及产品资质规则，' +
+      '记录版本、条款与适用理由。';
+  }
+
+  function statsLine(task, findings) {
+    var merged = 0;
+    (findings || []).forEach(function (f) { merged += (f.mergedCount || 1); });
+    var removed = Math.max(0, merged - (findings || []).length);
+    var exact = task.duplicatesRemoved || 0;
+    var raw = merged + exact;
+    return '原报告共 ' + raw + ' 条发现，其中 ' + exact + ' 条重复已合并；' +
+      '本版按风险对象再归并 ' + removed + ' 条，最终为 ' + (findings || []).length + ' 项复核事项（含证据不足的线索）。' +
+      '复合发现可能关联多张图片或多个类目，关联数不能相加作为风险总数。';
+  }
+
+  function coverageSection(coverage, task, products, findings) {
+    if (!coverage) return '';
+    return '<section class="rd-panel" id="rd-coverage"><h2>扫描覆盖与判定依据</h2>' +
+      '<dl class="rd-cover-dl">' +
+      '<dt>对象</dt><dd>' + objectLine(task, products) + '</dd>' +
+      '<dt>审查路径</dt><dd>' + ui.esc(pathLine(task, coverage)) + '</dd>' +
+      '<dt>覆盖限制</dt><dd>' + ui.esc(limitsLine(task, products, coverage)) + '</dd>' +
+      '<dt>规则适用</dt><dd>' + ui.esc(rulesLine(task)) + '</dd>' +
+      '<dt>统计口径</dt><dd>' + ui.esc(statsLine(task, findings)) + '</dd>' +
+      '</dl></section>';
+  }
+
+  /* ---------- 图片证据 ---------- */
+  function gallerySection(products, allFindings) {
+    var blocks = [];
+    (products || []).forEach(function (p) {
+      imageFiles(p).forEach(function (file, i) {
+        var id = 'IMG-' + (i + 1);
+        var url = imageUrl(p, file);
+        var ocr = byImageId(p.ocr, id);
+        var vision = byImageId(p.vision, id);
+        var findings = (allFindings || []).filter(function (f) {
+          return findingImages(f).indexOf(id) >= 0 && f.productId === p.id;
+        });
+        blocks.push({ id: id, url: url, ocr: ocr, vision: vision, findings: findings });
+      });
+    });
+    if (!blocks.length) return '';
+    var cards = blocks.map(function (b) {
+      var items = b.findings.length
+        ? '<ul class="rd-mini">' + b.findings.map(function (f) {
+            return '<li><span class="rd-tier ' + sevClass(f.severity) + '">' + ui.esc(sevLabel(f.severity)) + '</span> ' + ui.esc(f.title) + '</li>';
+          }).join('') + '</ul>'
+        : '<p class="rd-muted rd-fine">该图未记录风险；不代表已核实授权或法律合规。</p>';
+      return '<details class="rd-image" id="rd-img-' + b.id.replace('IMG-', '') + '">' +
+        '<summary><b>' + ui.esc(b.id) + '</b>　OCR ' + ui.esc(statusLabel(b.ocr)) + ' · 视觉 ' + ui.esc(statusLabel(b.vision)) + '</summary>' +
+        '<div class="rd-body">' +
+        '<figure class="rd-shot"><a href="' + ui.esc(b.url) + '" target="_blank" rel="noopener"><img src="' + ui.esc(b.url) + '" alt="' + ui.esc(b.id) + '" loading="lazy"></a></figure>' +
+        '<p class="rd-fine"><b>识别文字：</b>' + ui.esc((b.ocr && b.ocr.text) || '未识别出文字') + '</p>' +
+        '<p class="rd-fine"><b>视觉审查：</b>' + ui.esc(statusLabel(b.vision)) +
+        (b.vision && b.vision.message ? ' — ' + ui.esc(b.vision.message) : '') + '</p>' + items +
+        '</div></details>';
+    }).join('');
+    return '<details class="rd-panel rd-appendix" id="rd-gallery">' +
+      '<summary><span>图片证据与 OCR 记录 · ' + blocks.length + ' 处</span>' +
+      '<span class="rd-appendix-actions">' +
+      '<button type="button" class="rd-toggle-all" id="rd-gallery-toggle" data-state="closed">展开全部</button>' +
+      '<span class="rd-chev" aria-hidden="true">⌄</span></span></summary>' +
+      '<p class="rd-fine rd-muted">识别文字保留原用字。点击图片可查看原图。</p>' + cards + '</details>';
+  }
+
+  /* 一键展开/收起图片证据里的所有图片 */
+  function bindGalleryToggle() {
+    var btn = el('rd-gallery-toggle');
+    var gallery = el('rd-gallery');
+    if (!btn || !gallery) return;
+    btn.addEventListener('click', function (e) {
+      // 按钮在 <summary> 内：阻止冒泡与默认行为，否则会同时折叠外层
+      e.preventDefault();
+      e.stopPropagation();
+      var expand = btn.getAttribute('data-state') !== 'open';
+      gallery.open = true;
+      var items = gallery.querySelectorAll('details.rd-image');
+      for (var i = 0; i < items.length; i++) items[i].open = expand;
+      btn.setAttribute('data-state', expand ? 'open' : 'closed');
+      btn.textContent = expand ? '收起全部' : '展开全部';
+    });
+  }
+
+  /* ---------- 原始发现对照索引（折叠附录，与参考模板一致） ---------- */
+  function indexSection(items) {
+    if (!items || !items.length) return '';
+    var rows = items.map(function (r) {
+      var image = r.imageId
+        ? '<a href="#rd-img-' + ui.esc(String(r.imageId).replace('IMG-', '')) + '">' + ui.esc(r.imageId) + '</a>' : '';
+      var source = [sourceLabel(r.source), image].filter(Boolean).join(' · ') || '—';
+      var review = r.review
+        ? '<a href="#' + ui.esc(r.review) + '">' + ui.esc(r.review) + '</a>' : '—';
+      return '<tr><th scope="row">' + ui.esc(r.number) + '</th>' +
+        '<td class="rd-nowrap">' + source + '</td>' +
+        '<td><span class="rd-tier ' + sevClass(r.severity) + '">' + ui.esc(sevLabel(r.severity)) + '</span></td>' +
+        '<td>' + ui.esc(shortTitle(r.title, 90) || '—') + '</td>' +
+        '<td class="rd-nowrap">' + review + '</td></tr>';
+    }).join('');
+    return '<details class="rd-panel rd-appendix" id="rd-audit">' +
+      '<summary><span>原始发现对照索引 · ' + items.length + ' 条</span>' +
+      '<span class="rd-chev" aria-hidden="true">⌄</span></summary>' +
+      '<p class="rd-fine rd-muted">按原发现顺序编排，发现内容为摘要；等级沿用原扫描。来源列表示检测通道与审查上下文，' +
+      '“关联复核事项”指向复核清单中的 R 编号。</p>' +
+      '<div class="rd-scroll"><table><thead><tr><th>编号</th><th>来源</th><th>原等级</th>' +
+      '<th>原发现摘要</th><th>关联复核事项</th></tr></thead><tbody>' + rows + '</tbody></table></div></details>';
+  }
+
+  /* ---------- AI 综合总结 ---------- */
+  function synthesisSection(task) {
+    var s = task.synthesis;
+    if (!s || !s.status) return '';
+    var body;
+    if (s.status === 'completed') {
+      body = '<p>' + ui.esc(s.summary) + '</p>';
+      if ((s.keyIssues || []).length) {
+        body += '<h3>关键问题</h3><ul>' + s.keyIssues.map(function (x) { return '<li>' + ui.esc(x) + '</li>'; }).join('') + '</ul>';
+      }
+      if ((s.actions || []).length) {
+        body += '<h3>整改行动</h3><ul>' + s.actions.map(function (x) { return '<li>' + ui.esc(x) + '</li>'; }).join('') + '</ul>';
+      }
+      if (s.model) body += '<p class="rd-muted rd-fine">总结模型：' + ui.esc(s.model) + '</p>';
+    } else if (s.status === 'not_configured') {
+      body = '<p>未配置语言模型或视觉模型，本次仅使用内置规则库进行文字匹配，没有 AI 综合总结。</p>';
+    } else {
+      body = '<p>' + ui.esc(s.message || 'AI 综合总结不可用') + '</p><p>下方审查结果仍然有效，请人工阅读。</p>';
+    }
+    if (task.duplicatesRemoved) {
+      body += '<p class="rd-muted rd-fine">跨来源去重：合并同一问题后移除重复条目 ' + ui.esc(task.duplicatesRemoved) + ' 条。</p>';
+    }
+    return '<section class="rd-panel rd-synthesis"><h2>AI 综合总结</h2>' + body + '</section>';
+  }
+
+  /* ---------- 合规改写 ---------- */
+  function renderRewrite(rw) {
+    if (!rw || (!rw.title && !(rw.bullets || []).length && !rw.description)) return '';
+    var html = '<section class="rd-panel"><h2>合规改写版本</h2>';
+    if (rw.title) html += '<div class="rd-copybox"><strong>建议标题</strong>' + ui.esc(rw.title) + '</div>';
+    if ((rw.bullets || []).length) {
+      html += '<div class="rd-copybox"><strong>建议五点</strong><ol>' +
+        rw.bullets.map(function (b) { return '<li>' + ui.esc(b) + '</li>'; }).join('') + '</ol></div>';
+    }
+    if (rw.description) html += '<div class="rd-copybox"><strong>建议产品描述</strong>' + ui.esc(rw.description) + '</div>';
+    return html + '</section>';
+  }
+
+  /* ---------- 产品详情（沿用原页面） ---------- */
   function renderImages(p) {
-    var d = (p && p.data) || {};
     var files = imageFiles(p);
     var html = '<div class="thumb-row">';
     if (files.length) {
@@ -137,8 +504,7 @@
       }
       return html + '</div>';
     }
-    /* 旧记录兜底：无 imageFiles 时按数量显示占位图标 */
-    var n = d.images || 0;
+    var n = (p.data && p.data.images) || 0;
     if (!n) return '';
     for (var k = 0; k < Math.min(n, 4); k++) {
       html += '<div class="thumb"><i class="ic" data-lucide="image"></i></div>';
@@ -156,13 +522,13 @@
       '<div class="card">' +
       '  <div class="card-head"><div class="stack"><span class="meta">' + t('Product Information') + '</span>' +
       '    <span class="section-title">' + ui.esc(d.name || p.name) + '</span>' +
-      '    <span class="subtitle">' + ui.esc(d.brand || '') + ' \u00b7 ' + ui.esc(d.sku || '') + '</span></div>' +
+      '    <span class="subtitle">' + ui.esc(d.brand || '') + ' · ' + ui.esc(d.sku || '') + '</span></div>' +
       '    <div class="flex items-center gap-2">' + ui.statusBadge(p.status) + ui.riskBadge(p.riskLevel) + '</div>' +
       '  </div>' +
       '  <hr class="hr">' +
       '  <div class="kv">' +
-      '    <div class="kv-item"><span class="kv-key">' + t('Price') + '</span><span class="kv-val mono num">' + ui.esc(d.price || '\u2014') + '</span></div>' +
-      '    <div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(p.platform || '\u2014') + '</span></div>' +
+      '    <div class="kv-item"><span class="kv-key">' + t('Price') + '</span><span class="kv-val mono num">' + ui.esc(d.price || '—') + '</span></div>' +
+      '    <div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(p.platform || '—') + '</span></div>' +
       '    <div class="kv-item full"><span class="kv-key">' + t('URL') + '</span><span class="kv-val mono">' + ui.esc(p.url) + '</span></div>' +
       '    <div class="kv-item full"><span class="kv-key">' + t('Description') + '</span><span class="kv-val">' + ui.esc(d.description || '') + '</span></div>' +
       '  </div>' +
@@ -178,91 +544,134 @@
     return '<h2 class="section-h mb-2"><i class="ic" data-lucide="' + icon + '"></i>' + label + '</h2>';
   }
 
-  /* ---------- AI 审核修改意见（合规改写） ---------- */
-  function renderRewrite(rw) {
-    if (!rw || (!rw.title && !(rw.bullets || []).length && !rw.description)) return '';
-    var engineTag = rw.engine === 'llm'
-      ? '<span class="tag"><i class="ic ic-sm" data-lucide="sparkles"></i> LLM ' + ui.esc('\u751f\u6210') + '</span>'
-      : '<span class="tag"><i class="ic ic-sm" data-lucide="wrench"></i> Rules ' + ui.esc('\u751f\u6210') + '</span>';
-    var html = '<div class="card">' +
-      '<div class="card-head"><div class="stack"><span class="meta">' + t('Revision Suggestions') + '</span>' +
-      '  <span class="section-title">AI \u5ba1\u6838\u4fee\u6539\u610f\u89c1</span>' +
-      '  <span class="subtitle">\u57fa\u4e8e\u5ba1\u67e5\u53d1\u73b0\u751f\u6210\u7684\u5408\u89c4\u6539\u5199\u7248\u672c\uff0c\u53ef\u76f4\u63a5\u66ff\u6362\u4e0a\u67b6\u6587\u6848</span></div>' +
-      engineTag + '</div><hr class="hr"><div class="stack">';
-    if (rw.title) {
-      html += '<div class="kv-item full"><span class="kv-key">\u5efa\u8bae\u6807\u9898</span><div class="code">' + ui.esc(rw.title) + '</div></div>';
+  function renderOcr(p) {
+    var blocks = visibleOcr(p);
+    if (!blocks.length) return '';
+    var html = '<div class="ocr-grid">';
+    for (var i = 0; i < blocks.length; i++) {
+      var o = blocks[i];
+      var regions = '';
+      for (var j = 0; j < (o.regions || []).length; j++) {
+        var r = o.regions[j];
+        regions += '<span class="region-chip">' + ui.esc(r.text) + ' <b class="num">' + Math.round((r.confidence || 0) * 100) + '%</b></span>';
+      }
+      var file = ocrImageFile(p, o.imageId);
+      var thumb = file
+        ? '<div class="thumb"><img src="' + ui.esc(imageUrl(p, file)) + '" alt="' + ui.esc(o.imageId) + '" loading="lazy" style="width:100%;height:100%;object-fit:contain;display:block"></div>'
+        : '<div class="thumb"><i class="ic" data-lucide="scan-line"></i></div>';
+      html += '<div class="ocr-card">' + thumb +
+        '<div class="ocr-meta"><span>' + ui.esc(o.imageId) + '</span><span>' + ui.esc(o.language) + ' · ' + Math.round((o.confidence || 0) * 100) + '%</span></div>' +
+        '<div class="ocr-text">' + ui.esc(o.text) + '</div>' +
+        '<div class="summary-strip">' + regions + '</div></div>';
     }
-    if ((rw.bullets || []).length) {
-      html += '<div class="kv-item full"><span class="kv-key">\u5efa\u8bae\u4e94\u70b9</span><div class="code">' +
-        rw.bullets.map(function (b, i) { return ui.esc((i + 1) + '. ' + b); }).join('\n') + '</div></div>';
-    }
-    if (rw.description) {
-      html += '<div class="kv-item full"><span class="kv-key">\u5efa\u8bae\u63cf\u8ff0</span><div class="code">' + ui.esc(rw.description) + '</div></div>';
-    }
-    if ((rw.notes || []).length) {
-      html += '<div class="stack">' + rw.notes.map(function (n) {
-        return '<div class="evidence">' + ui.esc(n) + '</div>';
-      }).join('') + '</div>';
-    }
-    return html + '</div></div>';
+    return html + '</div>';
   }
 
-  /* ---------- exact report ---------- */
-  function renderExact(detail) {
+  /* ---------- 各类型报告 ---------- */
+  function renderUnified(detail) {
     var task = detail.task;
-    var p = detail.products[0];
-    /* 标题优先显示商品名，抽取失败时退回目标链接 */
-    var productName = (p && p.data && p.data.name && p.data.name !== p.url) ? p.data.name
-      : (p && p.name && p.name !== p.url) ? p.name : '';
-    var headline = productName || task.target || '—';
-    var html = '';
-    html += '<div class="card">' +
-      '<div class="card-head"><div class="stack"><span class="meta">' + t('Scan Information') + '</span>' +
-      '  <span class="section-title">' + ui.esc(headline) + '</span></div>' +
-      '  ' + ui.statusBadge(task.status) + '</div>' +
-      '<hr class="hr">' +
-      '<div class="kv">' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Scan Type') + '</span><span class="kv-val">' + t('Exact') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(t(task.status)) + '</span></div>' +
-      '  <div class="kv-item full"><span class="kv-key">' + t('URL') + '</span><span class="kv-val mono">' + ui.esc(task.target || '—') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Start Time') + '</span><span class="kv-val">' + ui.fmtTime(task.startedAt) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('End Time') + '</span><span class="kv-val">' + ui.fmtTime(task.finishedAt) + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Duration') + '</span><span class="kv-val">' + (task.startedAt && task.finishedAt ? ui.fmtDuration(task.finishedAt - task.startedAt) : '—') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Findings') + '</span><span class="kv-val num">' + (task.findingsCount || 0) + '</span></div>' +
-      llmRulesRow(task) +
-      '</div></div>';
+    var products = detail.products || [];
+    var findings = sortedFindings(detail.findings || []);
+    var page = products[0] || null;
+    var coverage = task.coverage || {};
+    var level = worst(findings);
+    var complete = task.status === 'completed' && coverage.complete === true;
+    var productName = (page && page.data && page.data.name) || (page && page.name) || task.target || '统一扫描报告';
+    var productLine = [task.platform, '统一扫描'].filter(Boolean).join(' · ');
 
-    if (p) {
-      html += '<hr class="hr">' + renderProductInfo(p);
-      if (visibleOcr(p).length) html += '<hr class="hr">' + sectionTitle('scan-line', t('OCR Results')) + renderOcr(p);
-    }
-    html += '<hr class="hr">' + sectionTitle('shield-alert', t('Findings')) + renderFindings(detail.findings);
-    if (p && p.rewrite) html += '<hr class="hr">' + renderRewrite(p.rewrite);
+    var html = heroBlock({
+      scanId: task.id,
+      title: productName,
+      productLine: productLine,
+      level: level,
+      action: adviceFor(level, findings),
+      top: findings.filter(function (f) {
+        return f.severity === 'Critical' || f.severity === 'High';
+      }).slice(0, 3).map(function (f) {
+        var idx = findings.indexOf(f) + 1;
+        return { anchor: 'R-' + String(idx).padStart(3, '0'), title: f.title };
+      })
+    });
+    html += metricStrip(findings, products);
+    html += coverageNote(coverage);
+    html += synthesisSection(task);
+    html += reviewSection(findings);
+    html += coverageSection(coverage, task, products, findings);
+    html += gallerySection(products, findings);
+    html += indexSection(detail.findingIndex || []);
+    if (page && page.rewrite) html += renderRewrite(page.rewrite);
     return html;
   }
 
-  /* ---------- search report ---------- */
+  function renderImageReport(detail) {
+    var task = detail.task;
+    var products = detail.products || [];
+    var findings = sortedFindings(detail.findings || []);
+    var coverage = task.coverage || {};
+    var level = worst(findings);
+    var complete = task.status === 'completed' && coverage.complete === true;
+    var html = heroBlock({
+      scanId: task.id,
+      title: task.productName || task.target || '上传图片审查',
+      productLine: [task.platform, '本地图片直审'].filter(Boolean).join(' · '),
+      level: level,
+      action: adviceFor(level, findings),
+      top: []
+    });
+    html += metricStrip(findings, products);
+    html += coverageNote(coverage);
+    html += reviewSection(findings);
+    html += coverageSection(coverage, task, products, findings);
+    html += gallerySection(products, findings);
+    html += indexSection(detail.findingIndex || []);
+    products.forEach(function (p) { if (p.rewrite) html += renderRewrite(p.rewrite); });
+    return html;
+  }
+
+  function renderExact(detail) {
+    var task = detail.task;
+    var products = detail.products || [];
+    var findings = sortedFindings(detail.findings || []);
+    var p = products[0] || null;
+    var level = worst(findings);
+    var productName = (p && p.data && p.data.name) || (p && p.name) || task.target || '—';
+    var html = heroBlock({
+      scanId: task.id,
+      title: productName,
+      productLine: [task.platform, task.target].filter(Boolean).join(' · '),
+      level: level,
+      action: adviceFor(level, findings),
+      top: []
+    });
+    html += metricStrip(findings, products);
+    html += reviewSection(findings);
+    var coverage = task.coverage;
+    if (coverage) html += coverageSection(coverage, task, products, findings);
+    html += gallerySection(products, findings);
+    html += indexSection(detail.findingIndex || []);
+    if (p && p.rewrite) html += renderRewrite(p.rewrite);
+    return html;
+  }
+
   function renderSearch(detail) {
     var task = detail.task;
     var d = task.discovery || {};
     var ss = detail.scanStats || {};
     var fs = detail.findingsStats || {};
     var sev = ['Critical', 'High', 'Medium', 'Low', 'Info'];
-
     var html = '';
     html += '<div class="card">' +
       '<div class="card-head"><div class="stack"><span class="meta">' + t('Scan Information') + '</span>' +
-      '  <span class="section-title">' + ui.esc(task.platform || '') + ' \u00b7 \u201c' + ui.esc(task.keyword || '') + '\u201d</span></div>' +
+      '  <span class="section-title">' + ui.esc(task.platform || '') + ' · “' + ui.esc(task.keyword || '') + '”</span></div>' +
       '  ' + ui.statusBadge(task.status) + '</div>' +
       '<hr class="hr">' +
       '<div class="kv">' +
       '  <div class="kv-item"><span class="kv-key">' + t('Scan Type') + '</span><span class="kv-val">' + t('Search') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(task.platform || '\u2014') + '</span></div>' +
-      '  <div class="kv-item"><span class="kv-key">' + t('Keyword') + '</span><span class="kv-val">' + ui.esc(task.keyword || '\u2014') + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(task.platform || '—') + '</span></div>' +
+      '  <div class="kv-item"><span class="kv-key">' + t('Keyword') + '</span><span class="kv-val">' + ui.esc(task.keyword || '—') + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Status') + '</span><span class="kv-val">' + ui.esc(t(task.status)) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('Start Time') + '</span><span class="kv-val">' + ui.fmtTime(task.startedAt) + '</span></div>' +
       '  <div class="kv-item"><span class="kv-key">' + t('End Time') + '</span><span class="kv-val">' + ui.fmtTime(task.finishedAt) + '</span></div>' +
-      llmRulesRow(task) +
       '</div></div>';
 
     html += '<hr class="hr"><div class="grid-3">' +
@@ -284,7 +693,6 @@
     }
     html += '<div class="summary-strip">' + chips + '</div>';
 
-    // product list
     html += '<hr class="hr">' + sectionTitle('package', t('Discovered Products'));
     var rows = '';
     for (var i = 0; i < detail.products.length; i++) {
@@ -298,179 +706,26 @@
         '</tr>';
     }
     html += '<div class="table-wrap"><table class="table"><thead><tr><th>' + t('Product') + '</th><th>' + t('URL') + '</th><th>' + t('Status') + '</th><th>' + t('Risk') + '</th><th>' + t('Findings') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
-
     return html;
   }
 
-  /* ---------- 上传图片报告（覆盖声明取自落库快照，不从设置推断） ---------- */
-  function coverageList(items, fallback) {
-    if (!Array.isArray(items) || !items.length) return '<p class="hint">' + ui.esc(fallback) + '</p>';
-    return '<ul class="coverage-list">' + items.map(function (item) {
-      return '<li>' + ui.esc(typeof item === 'string' ? item : JSON.stringify(item)) + '</li>';
-    }).join('') + '</ul>';
-  }
-
-  function imageReviewComplete(detail) {
-    if (detail.task.status !== 'completed' || !detail.task.coverage || detail.task.coverage.complete !== true) return false;
-    if (!(detail.products || []).length) return false;
-    return detail.products.every(function (p) {
-      var files = imageFiles(p);
-      return files.length > 0 && files.every(function (_, i) {
-        var id = 'IMG-' + (i + 1);
-        return (p.vision || []).some(function (v) { return v.imageId === id && v.status === 'completed'; }) &&
-          (p.ocr || []).some(function (o) { return o.imageId === id && o.status === 'completed'; });
-      });
-    });
-  }
-
-  function renderImageEvidence(p) {
-    return '<div class="image-previews">' + imageFiles(p).map(function (file, i) {
-      var id = 'IMG-' + (i + 1);
-      var url = imageUrl(p, file);
-      var vision = (p.vision || []).filter(function (v) { return v.imageId === id; })[0];
-      var ocr = (p.ocr || []).filter(function (o) { return o.imageId === id; })[0];
-      var statusLabels = { completed: t('Completed'), failed: t('Failed'), not_configured: t('Not configured'), pending: t('Pending'), running: t('Under review'), skipped: t('Skipped') };
-      function statusText(item) { return item ? (statusLabels[item.status] || item.status || t('Unknown status')) : t('Not run / not recorded'); }
-      return '<figure class="image-evidence"><a class="thumb" href="' + ui.esc(url) + '" target="_blank" rel="noopener"><img src="' + ui.esc(url) + '" alt="' + id + ' ' + t('product image') + '" loading="lazy" style="width:100%;height:100%;object-fit:contain"></a>' +
-        '<figcaption><b>' + id + '</b> · <a class="link" href="' + ui.esc(url) + '" target="_blank" rel="noopener">' + t('View original') + '</a></figcaption>' +
-        '<span class="badge ' + (vision && vision.status === 'completed' ? 'badge-info' : 'badge-warning') + '">' + t('Visual review: ') + ui.esc(statusText(vision)) + '</span>' +
-        (vision && vision.message ? '<p class="hint">' + ui.esc(vision.message) + '</p>' : '') +
-        '<span class="hint">' + t('OCR: ') + ui.esc(statusText(ocr)) + '</span>' +
-        (ocr && ocr.message ? '<p class="hint">' + ui.esc(ocr.message) + '</p>' : '') +
-        '<div class="code">' + ui.esc(ocr && ocr.text ? ocr.text : ocr && ocr.status === 'completed' ? t('No readable text recognized; this does not mean the image is risk-free.') : t('No OCR result available yet.')) + '</div></figure>';
-    }).join('') + '</div>';
-  }
-
-  function renderImageFindings(findings, complete) {
-    if (findings.length) return renderFindings(findings);
-    return '<div class="empty"><i class="ic ic-lg" data-lucide="info"></i><span>' +
-      (complete ? t('No risks recorded in the checks performed; not equivalent to legal compliance certification or verified authorization.') : t('No findings recorded, but the review was not completed — do not treat as a pass.')) + '</span></div>';
-  }
-
-  function renderImageReport(detail) {
-    var task = detail.task;
-    var coverage = task.coverage || {};
-    var complete = imageReviewComplete(detail);
-    var findings = detail.findings || [];
-    var html = '<section class="card image-coverage"><div class="card-head"><div class="stack"><span class="meta">' + t('Product Image Review') + '</span>' +
-      '<h2 class="section-title" style="margin:0">' + ui.esc(task.productName || task.target || t('Uploaded product images')) + '</h2></div>' +
-      '<div class="summary-strip">' + ui.statusBadge(task.status) + '<span class="badge ' + (complete ? 'badge-info' : 'badge-warning') + '">' +
-      (complete ? t('Configured review pipeline completed') : t('Review incomplete · cannot be judged as passed')) + '</span></div></div><hr class="hr">' +
-      '<div class="kv"><div class="kv-item"><span class="kv-key">' + t('Actual review path') + '</span><span class="kv-val">' + ui.esc(coverage.path || t('Not recorded')) + '</span></div>' +
-      '<div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(task.platform || t('Unspecified')) + '</span></div>' +
-      llmRulesRow(task) +
-      '<div class="kv-item"><span class="kv-key">' + t('Checks performed') + '</span>' + coverageList(coverage.checked, t('No performed checks recorded yet')) + '</div>' +
-      '<div class="kv-item"><span class="kv-key">' + t('Checks not covered') + '</span>' + coverageList(coverage.not_checked, t('Subject to actual coverage records')) + '</div></div>' +
-      (task.error ? '<p class="image-error">' + ui.esc(task.error) + '</p>' : '') +
-      '<h3 class="section-h mt-3">' + t('Warnings and failure notes') + '</h3>' + coverageList(coverage.warnings, t('No additional warnings recorded; still read the uncovered scope.')) +
-      '<p class="hint">' + t('AI risk flags are not legal certification. This tool does not compare images against patent/trademark databases, nor verify authorization or certification; self-claimed authorization in images is not verified evidence.') + '</p></section>';
-    (detail.products || []).forEach(function (p) {
-      var d = p.data || {};
-      html += '<section class="card"><div class="stack"><h2 class="section-title" style="margin:0">' + ui.esc(d.name || p.name || t('Product Images')) + '</h2>' +
-        '<p class="hint">' + t('Brand') + ': ' + ui.esc(d.brand || t('Not provided')) + ' · ' + t('Images in the same batch are reviewed as one product') + '</p>' +
-        (d.description ? '<div class="code">' + ui.esc(d.description) + '</div>' : '') + '</div><hr class="hr">' +
-        sectionTitle('images', t('Original images, per-image visual review and OCR')) + '<div class="mt-3">' +
-        (imageFiles(p).length ? renderImageEvidence(p) : '<p class="hint">' + t('No image records yet.') + '</p>') + '</div></section>';
-    });
-    var vision = findings.filter(function (f) { return f.source === 'vision'; });
-    var text = findings.filter(function (f) { return f.source !== 'vision'; });
-    html += '<section class="stack">' + sectionTitle('scan-eye', t('Visual risks and remediation')) + renderImageFindings(vision, complete) + '</section>' +
-      '<section class="stack">' + sectionTitle('scan-line', t('Image text / product description risks and remediation')) + renderImageFindings(text, complete) + '</section>';
-    (detail.products || []).forEach(function (p) { if (p.rewrite) html += renderRewrite(p.rewrite); });
-    return html;
-  }
-
-  /* ---------- unified report（综合总结置顶 + 页面源码审查，含页面图片逐图证据） ---------- */
-  function unifiedComplete(detail) {
-    return detail.task.status === 'completed' &&
-      !!(detail.task.coverage && detail.task.coverage.complete === true);
-  }
-
-  function renderSynthesis(task) {
-    var s = task.synthesis;
-    if (!s || !s.status) return '';
-    var body;
-    if (s.status === 'completed') {
-      body = '<div class="code">' + ui.esc(s.summary) + '</div>';
-      if ((s.keyIssues || []).length) {
-        body += '<h3 class="section-h mt-2">' + t('Key issues') + '</h3><ul class="coverage-list">' +
-          s.keyIssues.map(function (x) { return '<li>' + ui.esc(x) + '</li>'; }).join('') + '</ul>';
-      }
-      if ((s.actions || []).length) {
-        body += '<h3 class="section-h mt-2">' + t('Remediation actions') + '</h3><ul class="coverage-list">' +
-          s.actions.map(function (x) { return '<li>' + ui.esc(x) + '</li>'; }).join('') + '</ul>';
-      }
-      if (s.model) body += '<p class="hint">' + t('Synthesis model: ') + ui.esc(s.model) + '</p>';
-    } else if (s.status === 'not_configured') {
-      body = '<p class="hint">' + t('No language or vision model configured; this run used only built-in rule matching, no AI synthesis.') + '</p>';
-    } else {
-      body = '<p class="hint">' + ui.esc(s.message || t('AI synthesis unavailable')) + t('; the page-source and page-image review results below remain valid — please review manually.') + '</p>';
+  /* ---------- 打印：临时展开折叠区，打印后恢复 ---------- */
+  var printOpened = null;
+  function openDetailsForPrint() {
+    if (!printOpened) printOpened = [];
+    var nodes = document.querySelectorAll('details:not([open])');
+    for (var i = 0; i < nodes.length; i++) {
+      if (printOpened.indexOf(nodes[i]) < 0) printOpened.push(nodes[i]);
+      nodes[i].open = true;
     }
-    var dedupe = task.duplicatesRemoved
-      ? '<p class="hint">' + t('Cross-source dedupe: merged the same issue and removed duplicate entries —') + ' ' + ui.esc(task.duplicatesRemoved) + ' ' + t('item(s).') + '</p>'
-      : '';
-    return '<section class="card"><div class="card-head"><div class="stack"><span class="meta">' + t('AI Synthesis') + '</span>' +
-      '<h2 class="section-title" style="margin:0">' + t('Overall risk conclusion') + '</h2></div></div><hr class="hr">' + body + dedupe + '</section>';
   }
-
-  function renderPartCoverage(p) {
-    var cov = (p && p.coverage) || null;
-    if (!cov) return '<p class="hint">' + t('No coverage statement recorded for this section.') + '</p>';
-    return '<div class="kv">' +
-      '<div class="kv-item"><span class="kv-key">' + t('Section path') + '</span><span class="kv-val">' + ui.esc(cov.path || t('Not recorded')) + '</span></div>' +
-      '<div class="kv-item"><span class="kv-key">' + t('Checks performed') + '</span>' + coverageList(cov.checked, t('No performed checks recorded yet')) + '</div>' +
-      '<div class="kv-item"><span class="kv-key">' + t('Checks not covered') + '</span>' + coverageList(cov.not_checked, t('Subject to actual coverage records')) + '</div>' +
-      '</div>';
+  function restoreDetailsAfterPrint() {
+    if (!printOpened) return;
+    printOpened.forEach(function (d) { d.open = false; });
+    printOpened = null;
   }
-
-  function renderUnified(detail) {
-    var task = detail.task;
-    var complete = unifiedComplete(detail);
-    var products = detail.products || [];
-    var findings = detail.findings || [];
-    var page = products[0] || null;
-    var coverage = task.coverage || {};
-    var html = renderSynthesis(task);
-
-    html += '<section class="card image-coverage"><div class="card-head"><div class="stack"><span class="meta">' + t('Unified Scan Coverage Statement') + '</span>' +
-      '<h2 class="section-title" style="margin:0">' + ui.esc(task.target || t('Unified Scan')) + '</h2></div>' +
-      '<div class="summary-strip">' + ui.statusBadge(task.status) +
-      '<span class="badge ' + (complete ? 'badge-info' : 'badge-warning') + '">' +
-      (complete ? t('Configured review pipeline completed') : t('Review incomplete · cannot be judged as passed')) + '</span></div></div><hr class="hr">' +
-      '<div class="kv">' +
-      '<div class="kv-item"><span class="kv-key">' + t('Actual review path') + '</span><span class="kv-val">' + ui.esc(coverage.path || t('Not recorded')) + '</span></div>' +
-      '<div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(task.platform || t('Unspecified')) + '</span></div>' +
-      llmRulesRow(task) +
-      '<div class="kv-item"><span class="kv-key">' + t('Checks performed') + '</span>' + coverageList(coverage.checked, t('No performed checks recorded yet')) + '</div>' +
-      '<div class="kv-item"><span class="kv-key">' + t('Checks not covered') + '</span>' + coverageList(coverage.not_checked, t('Subject to actual coverage records')) + '</div>' +
-      '</div>' +
-      (task.error ? '<p class="image-error">' + ui.esc(task.error) + '</p>' : '') +
-      '<h3 class="section-h mt-3">' + t('Warnings and failure notes') + '</h3>' +
-      coverageList(coverage.warnings, t('No additional warnings recorded; still read the uncovered scope.')) + '</section>';
-
-    /* 页面源码审查（含页面图片的逐图审查证据） */
-    if (page) {
-      var pd = page.data || {};
-      var pageFindings = findings.filter(function (f) { return f.productId === page.id; });
-      var vision = pageFindings.filter(function (f) { return f.source === 'vision'; });
-      var text = pageFindings.filter(function (f) { return f.source !== 'vision'; });
-      html += '<section class="card"><div class="card-head"><div class="stack"><span class="meta">' + t('Page Source Review') + '</span>' +
-        '<h2 class="section-title" style="margin:0">' + ui.esc(pd.name || page.name || page.url) + '</h2></div>' +
-        '<div class="summary-strip">' + ui.statusBadge(page.status) + ui.riskBadge(page.riskLevel) + '</div></div><hr class="hr">' +
-        '<div class="kv"><div class="kv-item"><span class="kv-key">' + t('Platform') + '</span><span class="kv-val">' + ui.esc(page.platform || '—') + '</span></div>' +
-        '<div class="kv-item full"><span class="kv-key">URL</span><span class="kv-val mono">' + ui.esc(page.url) + '</span></div></div>' +
-        renderPartCoverage(page) + '</section>';
-      html += '<section class="card"><div class="stack">' + sectionTitle('images', t('Page images and per-image review')) +
-        '<div class="mt-3">' + (imageFiles(page).length ? renderImageEvidence(page) : '<p class="hint">' + t('No product images extracted from the page.') + '</p>') +
-        '</div></div></section>';
-      html += '<section class="stack">' + sectionTitle('scan-eye', t('Image visual risks')) +
-        renderImageFindings(vision, complete) + '</section>';
-      html += '<section class="stack">' + sectionTitle('shield-alert', t('Page text and image text risks')) +
-        renderImageFindings(text, complete) + '</section>';
-      if (page.rewrite) html += renderRewrite(page.rewrite);
-    }
-    return html;
-  }
+  window.addEventListener('beforeprint', openDetailsForPrint);
+  window.addEventListener('afterprint', restoreDetailsAfterPrint);
 
   /* ---------- product detail view ---------- */
   async function showProduct(productId) {
@@ -486,10 +741,11 @@
     pv.classList.remove('hidden');
     el('product-body').innerHTML = renderProductInfo(p) +
       (visibleOcr(p).length ? '<hr class="hr">' + sectionTitle('scan-line', 'OCR Results') + renderOcr(p) : '') +
-      '<hr class="hr">' + sectionTitle('shield-alert', 'Findings') + renderFindings(findings) +
+      '<hr class="hr">' + sectionTitle('shield-alert', 'Findings') + reviewSection(sortedFindings(findings)) +
       (p.rewrite ? '<hr class="hr">' + renderRewrite(p.rewrite) : '');
     ui.refreshIcons();
     fitThumbs(el('product-body'));
+    bindReviewTools();
     window.scrollTo(0, 0);
   }
 
@@ -534,6 +790,8 @@
         : (detail.task.type === 'exact' ? renderExact(detail) : renderSearch(detail));
     ui.refreshIcons();
     fitThumbs(el('report-view'));
+    bindReviewTools();
+    bindGalleryToggle();
 
     el('report-view').addEventListener('click', function (e) {
       var row = e.target.closest('[data-prod]');
