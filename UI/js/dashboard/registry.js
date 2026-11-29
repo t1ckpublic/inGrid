@@ -32,12 +32,13 @@
   }
 
   function fmtMs(ms) {
+    var t = (window.CP && window.CP.i18n && window.CP.i18n.t) || function (k) { return k; };
     if (ms == null) return '—';
-    if (ms < 1000) return Math.round(ms) + 'ms';
+    if (ms < 1000) return Math.round(ms) + t('ms');
     var s = ms / 1000;
-    if (s < 60) return s.toFixed(1) + 's';
+    if (s < 60) return s.toFixed(1) + t('s');
     var m = Math.floor(s / 60);
-    return m + 'm ' + Math.round(s % 60) + 's';
+    return m + t('m') + ' ' + Math.round(s % 60) + t('s');
   }
 
   /* Catmull-Rom → cubic bezier 平滑折线 */

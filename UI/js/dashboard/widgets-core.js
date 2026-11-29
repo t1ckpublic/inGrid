@@ -393,7 +393,7 @@
           var vision = (s && s.vision) || {};
           var visionOk = !!(vision.apiKey && vision.baseUrl && vision.model);
           body.innerHTML = '<div class="svc-grid">' +
-            svc('Agent API', t('Scan orchestration endpoint'), true) +
+            svc(t('Agent API'), t('Scan orchestration endpoint'), true) +
             svc(t('OCR Engine'), (h.ocr && h.ocr.engine) || (h.ocr && h.ocr.message) || 'RapidOCR', ocrOk) +
             svc(t('Language Model'), (s && s.llm && s.llm.model ? s.llm.model : '—'), llmOk) +
             svc(t('Vision Model'), vision.model || t('Not configured'), visionOk) +

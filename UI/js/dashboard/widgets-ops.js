@@ -39,7 +39,7 @@
               ui.esc(t('Total')) + ' ' + s.total +
               (s.failed ? ' · <span style="color:var(--state-error)">' + ui.esc(t('Failed')) + ' ' + s.failed + '</span>' : '') +
               (s.running ? ' · ' + ui.esc(t('Running')) + ' ' + s.running : '') +
-              (s.avgDurationMs != null ? ' · avg ' + util.fmtMs(s.avgDurationMs) : '') +
+              (s.avgDurationMs != null ? ' · ' + ui.esc(t('avg')) + ' ' + util.fmtMs(s.avgDurationMs) : '') +
               '</div></div>';
           }).join('');
 
@@ -129,7 +129,7 @@
             var s = d.byModel[m];
             return '<div class="flex items-center justify-between tiny">' +
               '<span class="mono truncate" style="max-width:60%">' + ui.esc(m) + '</span>' +
-              '<span class="mono num">' + s.calls + ' ' + ui.esc(t('calls')) + ' · ' + util.fmtK(s.tokens) + ' tok</span></div>';
+              '<span class="mono num">' + s.calls + ' ' + ui.esc(t('calls')) + ' · ' + util.fmtK(s.tokens) + ' ' + ui.esc(t('tok')) + '</span></div>';
           }).join('');
 
           body.innerHTML =

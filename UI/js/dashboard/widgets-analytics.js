@@ -241,7 +241,7 @@
           bars += '<rect x="' + (x - bw / 2).toFixed(1) + '" y="' + (PT + ih - h).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + color + '" fill-opacity="0.75">' +
             '<title>' + ui.esc(p.label) + ' · ' + p.scans + ' ' + ui.esc(t('scans')) +
             (p.successRate != null ? ' · ' + Math.round(p.successRate * 100) + '% ' + ui.esc(t('success')) : ' · ' + ui.esc(t('no finished tasks'))) +
-            (p.avgDurationMs != null ? ' · avg ' + util.fmtMs(p.avgDurationMs) : '') + '</title></rect>';
+            (p.avgDurationMs != null ? ' · ' + ui.esc(t('avg')) + ' ' + util.fmtMs(p.avgDurationMs) : '') + '</title></rect>';
           fpts.push([x, PT + ih - (p.findings / maxFind) * ih]);
         });
         var step = Math.ceil(pts.length / 8), xlabels = '';

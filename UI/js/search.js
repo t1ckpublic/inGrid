@@ -187,7 +187,7 @@
       var running = task.status === 'running' || task.status === 'pending' || task.status === 'queued';
       var stage = (task.stages || []).filter(function (s) { return s.status === 'running'; })[0];
       result.innerHTML = '<div class="flex items-center gap-2">' + (running ? '<span class="spinner"></span>' : '') +
-        ui.statusBadge(task.status) + '<span>' + ui.esc(stage ? stage.name : t('Image review task')) + ' · ' + Math.max(0, Math.min(100, Number(task.progress) || 0)) + '%</span></div>' +
+        ui.statusBadge(task.status) + '<span>' + ui.esc(stage ? t(stage.name) : t('Image review task')) + ' · ' + Math.max(0, Math.min(100, Number(task.progress) || 0)) + '%</span></div>' +
         (task.error ? '<p class="image-error">' + ui.esc(task.error) + '</p>' : '') +
         '<p class="hint">' + t('Task completion does not mean all checks succeeded; see actual coverage and per-image status in the report.') + '</p>' + imageTaskLinks(id);
       if (running && !state.disposed) state.imageTimer = setTimeout(pollImageTask, 1500);
