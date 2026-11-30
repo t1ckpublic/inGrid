@@ -55,3 +55,7 @@ _backup/
 *-original-product-image.jpg
 *-page-check.png
 *-selftest-data.json
+
+# ============ 本地审计与 PPT 制作产物（不进入仓库）============
+.ppt/
+project_analysis/
