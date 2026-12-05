@@ -465,6 +465,17 @@
     'initial submission': '首次提交',
     'created': '创建',
     'updated': '更新',
+    /* ---- 复核库（归纳库 / 优化库） ---- */
+    'Review library': '复核库',
+    'Induction library': '归纳库',
+    'Optimization library': '优化库',
+    'Consolidate now': '立即整合',
+    'Consolidated': '已整合',
+    'No entries yet': '暂无条目',
+    'Delete this entry?': '确定删除这条记录？',
+    'Every 10 entries are consolidated automatically': '每满 10 条自动整合',
+    'Optimization library is full (50 entries). Delete unnecessary entries first.': '优化库已满（50 条），请先删除不必要的条目',
+    'merged from': '由',
     /* ---- 法规知识库页 ---- */
     'Upload regulation documents for RAG retrieval in scans': '上传法规文档，供扫描流程 RAG 检索引用',
     'Knowledge bases': '知识库',

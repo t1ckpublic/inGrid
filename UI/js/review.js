@@ -20,7 +20,8 @@
   /* 复核操作可选结论（不含 pending——重新打开走单独按钮） */
   var ACTION_STATUSES = ['confirmed', 'dismissed', 'needs_evidence', 'uncertain', 'fixed'];
 
-  var state = { tab: 'pending', severity: '', platform: '', project: '', items: [], view: [], focusFinding: '' };
+  var state = { tab: 'pending', severity: '', platform: '', project: '', items: [], view: [], focusFinding: '',
+    libOpen: false, libKind: 'induction', libPlatform: '', libSummary: {}, libEntries: [] };
 
   function init() {
     ui.setActiveNav('review');
@@ -42,6 +43,7 @@
     byId('review-tabs').addEventListener('click', function (e) {
       var btn = e.target.closest('button[data-tab]');
       if (!btn) return;
+      closeReviewLibrary();
       state.tab = btn.getAttribute('data-tab');
       syncTabs();
       load();
@@ -70,6 +72,30 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeProjectMenu();
     });
+    byId('btn-review-lib').addEventListener('click', toggleReviewLibrary);
+    byId('lib-kind').addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-kind]');
+      if (!btn) return;
+      state.libKind = btn.getAttribute('data-kind');
+      syncLibKind();
+      loadLibraryEntries();
+    });
+    byId('lib-platforms').addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-platform]');
+      if (!btn) return;
+      state.libPlatform = btn.getAttribute('data-platform');
+      renderLibraryPlatforms();
+      loadLibraryEntries();
+    });
+    byId('lib-entries').addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-entry-del]');
+      if (!btn) return;
+      if (!window.confirm(t('Delete this entry?'))) return;
+      api.del('/api/review-library/entry/' + encodeURIComponent(btn.getAttribute('data-entry-del')))
+        .then(function () { ui.toast(t('Deleted')); loadLibrarySummary(); })
+        .catch(function (err) { ui.toast(err.message); });
+    });
+    byId('lib-consolidate').addEventListener('click', consolidateLibrary);
     load();
   }
 
@@ -239,6 +265,123 @@
     }
   }
 
+  /* ---------------- 复核库（归纳库 / 优化库） ---------------- */
+  function toggleReviewLibrary() {
+    if (state.libOpen) { closeReviewLibrary(); return; }
+    state.libOpen = true;
+    byId('review-list').hidden = true;
+    byId('review-lib-panel').hidden = false;
+    byId('btn-review-lib').setAttribute('aria-expanded', 'true');
+    loadLibrarySummary();
+  }
+
+  function closeReviewLibrary() {
+    if (!state.libOpen) return;
+    state.libOpen = false;
+    byId('review-lib-panel').hidden = true;
+    byId('review-list').hidden = false;
+    byId('btn-review-lib').setAttribute('aria-expanded', 'false');
+  }
+
+  function syncLibKind() {
+    byId('lib-kind').querySelectorAll('button').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-kind') === state.libKind);
+    });
+    byId('lib-consolidate').hidden = state.libKind !== 'induction';
+  }
+
+  function loadLibrarySummary() {
+    return api.get('/api/review-library').then(function (data) {
+      state.libSummary = (data && data.platforms) || {};
+      var platforms = window.CP.store.PLATFORMS || [];
+      if (!state.libPlatform || platforms.indexOf(state.libPlatform) < 0) {
+        var withData = platforms.filter(function (p) {
+          var c = state.libSummary[p];
+          return c && (c.induction || c.optimization);
+        });
+        state.libPlatform = withData[0] || platforms[0] || '';
+      }
+      syncLibKind();
+      renderLibraryPlatforms();
+      loadLibraryEntries();
+    }).catch(function (e) { ui.toast(e.message); });
+  }
+
+  function renderLibraryPlatforms() {
+    var platforms = window.CP.store.PLATFORMS || [];
+    byId('lib-platforms').innerHTML = platforms.map(function (p) {
+      var c = state.libSummary[p] || { induction: 0, optimization: 0 };
+      var active = p === state.libPlatform;
+      return '<button type="button" role="option" aria-selected="' + (active ? 'true' : 'false') +
+        '" class="lib-platform' + (active ? ' active' : '') + '" data-platform="' + esc(p) + '">' +
+        '<span class="truncate">' + esc(p) + '</span>' +
+        '<span class="count">' + (c.induction || 0) + ' / ' + (c.optimization || 0) + '</span></button>';
+    }).join('');
+  }
+
+  function loadLibraryEntries() {
+    if (!state.libPlatform) return;
+    api.get('/api/review-library/' + encodeURIComponent(state.libPlatform) + '?kind=' + state.libKind)
+      .then(function (data) {
+        state.libEntries = data.entries || [];
+        renderLibraryEntries(!!data.optimizationFull);
+      }).catch(function (e) {
+        byId('lib-entries').innerHTML = '<div class="empty"><span>' + esc(e.message) + '</span></div>';
+      });
+  }
+
+  function renderLibraryEntries(optimizationFull) {
+    var notice = byId('lib-notice');
+    var label = state.libKind === 'induction' ? t('Induction library') : t('Optimization library');
+    var info;
+    if (state.libKind === 'induction') {
+      info = state.libEntries.length + ' / 10 · ' + t('Every 10 entries are consolidated automatically');
+    } else if (optimizationFull || state.libEntries.length >= 50) {
+      info = t('Optimization library is full (50 entries). Delete unnecessary entries first.');
+    } else {
+      info = state.libEntries.length + ' / 50';
+    }
+    notice.textContent = label + ' · ' + info;
+    notice.hidden = false;
+    if (!state.libEntries.length) {
+      byId('lib-entries').innerHTML = '<div class="empty"><i class="ic ic-lg" data-lucide="library"></i><span>' +
+        esc(t('No entries yet')) + '</span></div>';
+      ui.refreshIcons();
+      return;
+    }
+    byId('lib-entries').innerHTML = state.libEntries.map(function (entry) {
+      var meta = entry.meta || {};
+      var bits = [];
+      if (state.libKind === 'induction') {
+        if (meta.match) bits.push('「' + meta.match + '」');
+        if (meta.category) bits.push(meta.category);
+        if (meta.status) bits.push(t(STATUS_LABEL[meta.status] || meta.status));
+      } else if (meta.sourceCount) {
+        bits.push(t('merged from') + ' ' + meta.sourceCount + ' ' + t('entries'));
+      }
+      bits.push(ui.fmtTime(entry.createdAt));
+      return '<div class="lib-entry" data-id="' + esc(entry.id) + '">' +
+        '<div class="lib-entry-body"><div class="lib-entry-text">' + esc(entry.content) + '</div>' +
+        '<div class="lib-entry-meta">' + esc(bits.join(' · ')) + '</div></div>' +
+        '<button type="button" class="icon-btn" data-entry-del="' + esc(entry.id) + '" title="' + esc(t('Delete')) +
+        '" aria-label="' + esc(t('Delete')) + '"><i class="ic ic-sm" data-lucide="trash-2"></i></button></div>';
+    }).join('');
+    ui.refreshIcons();
+  }
+
+  function consolidateLibrary() {
+    if (!state.libPlatform) return;
+    var btn = byId('lib-consolidate');
+    btn.disabled = true;
+    api.post('/api/review-library/' + encodeURIComponent(state.libPlatform) + '/consolidate', {})
+      .then(function (res) {
+        ui.toast(res.message || t('Consolidated'));
+        return loadLibrarySummary();
+      })
+      .catch(function (e) { ui.toast(e.message); })
+      .then(function () { btn.disabled = false; });
+  }
+
   /* ---------------- 复核编辑 ---------------- */
   function openEditor(container, entry) {
     var review = entry.review;
@@ -269,8 +412,10 @@
         labels: labels,
         conclusion: container.querySelector('.rv-conclusion').value.trim(),
         note: container.querySelector('.rv-note').value.trim()
-      }).then(function () {
+      }).then(function (res) {
         ui.toast(t('Review saved'));
+        var cons = res && res.library && res.library.consolidation;
+        if (cons && cons.message) ui.toast(cons.message);
         load();
       }).catch(function (e) { ui.toast(e.message); });
     });

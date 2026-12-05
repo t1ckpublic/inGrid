@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from . import auth, crypto, db, engine, totp
 from .config import IMAGES_DIR, REFERENCES_DIR
-from .pipeline import image_review, llm, llm_rules, ocr, rag, report, review, synthesis
+from .pipeline import image_review, llm, llm_rules, ocr, rag, report, review, review_library, synthesis
 from .uploads import ImageUploadLimitMiddleware
 
 app = FastAPI(title="inGrid Agent", version="3.0.0")
@@ -1168,9 +1168,52 @@ def submit_review(finding_id: str, body: ReviewActionIn, request: Request, user:
         status=body.status, conclusion=body.conclusion or "",
         labels=body.labels or [], note=body.note or "", reviewer=user["username"],
     )
+    # 复核结论回流：写入平台归纳库（满 10 条自动整合），失败绝不影响复核保存
+    library = review_library.record_review(finding_id, user["id"], review)
     auth.audit(user, "review.submit", target=finding_id,
                detail={"status": body.status, "severity": finding.get("severity")}, request=request)
-    return {"review": review}
+    return {"review": review, "library": library}
+
+
+# ---------------- 复核库（归纳库 / 优化库，按平台沉淀复核结论） ----------------
+
+@app.get("/api/review-library")
+def review_library_summary(user: dict = UserDep) -> dict:
+    return {"platforms": review_library.summary(user["id"])}
+
+
+@app.get("/api/review-library/{platform}")
+def review_library_entries(platform: str, kind: str = Query(default="induction"),
+                           user: dict = UserDep) -> dict:
+    try:
+        items = review_library.entries(user["id"], platform, kind)
+    except review_library.LibraryError as exc:
+        raise HTTPException(status_code=422, detail=exc.message) from exc
+    return {"platform": platform, "kind": kind, "entries": items,
+            "optimizationFull": db.count_review_library(user["id"], platform, "optimization")
+            >= review_library.MAX_OPTIMIZATION}
+
+
+@app.delete("/api/review-library/entry/{entry_id}")
+def delete_review_library_entry(entry_id: str, request: Request, user: dict = UserDep,
+                                _csrf: None = Depends(auth.require_csrf)) -> dict:
+    if not review_library.delete_entry(entry_id, user["id"]):
+        raise HTTPException(status_code=404, detail="Entry not found")
+    auth.audit(user, "review_library.delete", target=entry_id, request=request)
+    return {"ok": True}
+
+
+@app.post("/api/review-library/{platform}/consolidate")
+def consolidate_review_library(platform: str, request: Request, user: dict = UserDep,
+                               _csrf: None = Depends(auth.require_csrf)) -> dict:
+    try:
+        result = review_library.consolidate(user["id"], platform)
+    except review_library.LibraryError as exc:
+        status = 409 if exc.code in ("full", "llm_not_configured", "llm_failed") else 422
+        raise HTTPException(status_code=status, detail=exc.message) from exc
+    auth.audit(user, "review_library.consolidate", target=platform,
+               detail={"consumed": result["consumed"]}, request=request)
+    return result
 
 
 # ---------------- 法规知识库（Improvement.md §4） ----------------
@@ -1532,6 +1575,11 @@ def test_rule(body: RuleTestIn, user: dict = UserDep) -> dict:
                for k in ("platform", "keyword", "target", "productName", "language")}
     if body.ruleId:
         rule = _owned_rule_or_404(body.ruleId, user)
+        if not rule.get("enabled"):
+            # 停用规则扫描时不参与，干跑也必须如实返回未命中，避免“测试通过但实际不生效”
+            return {"matched": False, "context": {k: v for k, v in context.items() if v},
+                    "status": "disabled", "reason": "该规则已停用，扫描时不会生效。",
+                    "matchedRules": [], "knowledgeBases": [], "promptHint": ""}
         matched = llm_rules.rule_matches(rule, context)
         resolved = llm_rules.resolve_rules(user["id"], context) if matched else {
             "status": "no_applicable_rule", "reason": "该规则不适用于给定上下文。",

@@ -104,6 +104,16 @@ with _lock:
             updated_at INTEGER NOT NULL,
             history TEXT NOT NULL DEFAULT '[]'
         );
+        CREATE TABLE IF NOT EXISTS review_library (
+            id TEXT PRIMARY KEY,
+            owner_id TEXT NOT NULL,
+            platform TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            content TEXT NOT NULL,
+            meta TEXT NOT NULL DEFAULT '{}',
+            source_id TEXT,
+            created_at INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS knowledge_bases (
             id TEXT PRIMARY KEY,
             owner_id TEXT,
@@ -166,6 +176,9 @@ with _lock:
         CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
         CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
         CREATE INDEX IF NOT EXISTS idx_reviews_owner ON reviews(owner_id, status);
+        CREATE INDEX IF NOT EXISTS idx_review_library_lookup ON review_library(owner_id, platform, kind, created_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_review_library_source ON review_library(owner_id, source_id)
+            WHERE source_id IS NOT NULL;
         CREATE INDEX IF NOT EXISTS idx_kb_docs_kb ON kb_documents(kb_id);
         CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc ON kb_chunks(doc_id);
         CREATE INDEX IF NOT EXISTS idx_kb_chunks_owner ON kb_chunks(owner_id);
@@ -403,6 +416,13 @@ def find_finding_with_task(finding_id: str) -> tuple[dict, str] | None:
     return (_load(row["data"]), row["task_id"]) if row else None
 
 
+def get_task(task_id: str) -> dict | None:
+    """只取任务 JSON（不含产品/发现），用于读取平台等轻量字段。"""
+    with _lock:
+        row = _conn.execute("SELECT data FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    return _load(row["data"]) if row else None
+
+
 # ---------------- token 用量计量 ----------------
 
 def record_token_usage(model: str, kind: str, source: str,
@@ -545,6 +565,131 @@ def count_reviews_by_status(owner_id: str) -> dict:
             "SELECT status, COUNT(*) AS n FROM reviews WHERE owner_id = ? GROUP BY status", (owner_id,)
         ).fetchall()
     return {r["status"]: int(r["n"]) for r in rows}
+
+
+# ---------------- 复核库（按平台沉淀复核结论 → 归纳/优化提示词） ----------------
+
+def _review_library_from_row(row: Any) -> dict:
+    return {
+        "id": row["id"], "ownerId": row["owner_id"], "platform": row["platform"],
+        "kind": row["kind"], "content": row["content"], "meta": _load(row["meta"]),
+        "sourceId": row["source_id"], "createdAt": row["created_at"],
+    }
+
+
+def get_review_library_entry(entry_id: str) -> dict | None:
+    with _lock:
+        row = _conn.execute("SELECT * FROM review_library WHERE id = ?", (entry_id,)).fetchone()
+    return _review_library_from_row(row) if row else None
+
+
+def upsert_induction_entry(owner_id: str, platform: str, source_id: str, content: str,
+                           meta: dict | None = None) -> dict:
+    """一条复核结论对应一条归纳记录：同一 finding 重新复核时覆盖原记录，不重复堆积。"""
+    now = now_ms()
+    with _lock:
+        row = _conn.execute(
+            "SELECT id FROM review_library WHERE owner_id = ? AND source_id = ?",
+            (owner_id, source_id),
+        ).fetchone()
+        if row:
+            entry_id = row["id"]
+            _conn.execute(
+                "UPDATE review_library SET platform = ?, content = ?, meta = ? WHERE id = ?",
+                (platform[:40], content[:600], _dump(meta or {}), entry_id),
+            )
+        else:
+            entry_id = uid("RLB")
+            _conn.execute(
+                "INSERT INTO review_library (id, owner_id, platform, kind, content, meta, source_id, created_at)"
+                " VALUES (?, ?, ?, 'induction', ?, ?, ?, ?)",
+                (entry_id, owner_id, platform[:40], content[:600], _dump(meta or {}), source_id, now),
+            )
+        _conn.commit()
+    return get_review_library_entry(entry_id)
+
+
+def add_optimization_entry(owner_id: str, platform: str, content: str, meta: dict | None = None) -> dict:
+    now = now_ms()
+    entry_id = uid("RLB")
+    with _lock:
+        _conn.execute(
+            "INSERT INTO review_library (id, owner_id, platform, kind, content, meta, source_id, created_at)"
+            " VALUES (?, ?, ?, 'optimization', ?, ?, NULL, ?)",
+            (entry_id, owner_id, platform[:40], content[:600], _dump(meta or {}), now),
+        )
+        _conn.commit()
+    return get_review_library_entry(entry_id)
+
+
+def list_review_library(owner_id: str, platform: str | None = None, kind: str | None = None,
+                        limit: int = 200) -> list[dict]:
+    sql = "SELECT * FROM review_library WHERE owner_id = ?"
+    params: list[Any] = [owner_id]
+    if platform:
+        sql += " AND platform = ?"
+        params.append(platform)
+    if kind:
+        sql += " AND kind = ?"
+        params.append(kind)
+    sql += " ORDER BY created_at ASC, id ASC LIMIT ?"
+    params.append(max(1, int(limit)))
+    with _lock:
+        rows = _conn.execute(sql, params).fetchall()
+    return [_review_library_from_row(r) for r in rows]
+
+
+def count_review_library(owner_id: str, platform: str, kind: str) -> int:
+    with _lock:
+        row = _conn.execute(
+            "SELECT COUNT(*) AS n FROM review_library WHERE owner_id = ? AND platform = ? AND kind = ?",
+            (owner_id, platform, kind),
+        ).fetchone()
+    return int(row["n"] or 0)
+
+
+def oldest_induction_entries(owner_id: str, platform: str, limit: int = 10) -> list[dict]:
+    return list_review_library(owner_id, platform=platform, kind="induction", limit=limit)
+
+
+def delete_review_library_entries(entry_ids: list[str]) -> int:
+    if not entry_ids:
+        return 0
+    placeholders = ",".join("?" for _ in entry_ids)
+    with _lock:
+        cur = _conn.execute(f"DELETE FROM review_library WHERE id IN ({placeholders})", entry_ids)
+        _conn.commit()
+        return cur.rowcount
+
+
+def delete_review_library_entry(entry_id: str, owner_id: str) -> bool:
+    with _lock:
+        cur = _conn.execute(
+            "DELETE FROM review_library WHERE id = ? AND owner_id = ?", (entry_id, owner_id))
+        _conn.commit()
+        return cur.rowcount > 0
+
+
+def delete_induction_by_source(owner_id: str, source_id: str) -> None:
+    with _lock:
+        _conn.execute(
+            "DELETE FROM review_library WHERE owner_id = ? AND source_id = ?", (owner_id, source_id))
+        _conn.commit()
+
+
+def review_library_summary(owner_id: str) -> dict:
+    """{platform: {"induction": n, "optimization": n}}，只返回有数据的平台。"""
+    with _lock:
+        rows = _conn.execute(
+            "SELECT platform, kind, COUNT(*) AS n FROM review_library WHERE owner_id = ?"
+            " GROUP BY platform, kind", (owner_id,)
+        ).fetchall()
+    out: dict[str, dict[str, int]] = {}
+    for r in rows:
+        bucket = out.setdefault(r["platform"], {"induction": 0, "optimization": 0})
+        if r["kind"] in bucket:
+            bucket[r["kind"]] = int(r["n"])
+    return out
 
 
 # ---------------- settings ----------------

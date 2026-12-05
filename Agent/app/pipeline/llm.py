@@ -35,6 +35,44 @@ def sanitize_untrusted(text: str, max_chars: int = 6000) -> str:
         return ""
     return _ZERO_WIDTH.sub("", str(text))[:max_chars]
 
+
+def review_library_block(settings: dict, platform: str) -> str:
+    """平台复核库提示块：优化提示词 + 未整合的归纳记录（仅注入 user 消息）。
+
+    按识别到的平台读取该账号的两库；都为空时返回空串（即“注入空”）。
+    每个任务设置快照按平台缓存，避免单次扫描内多商品重复查库。
+    """
+    platform = str(platform or "").strip()
+    if not platform:
+        return ""
+    cache = settings.setdefault("_reviewLib", {})
+    if platform in cache:
+        return cache[platform]
+    owner_id = settings.get("_ownerId")
+    induction: list[dict] = []
+    optimized: list[dict] = []
+    if owner_id:
+        try:
+            induction = db.list_review_library(str(owner_id), platform=platform, kind="induction", limit=10)
+            optimized = db.list_review_library(str(owner_id), platform=platform, kind="optimization", limit=50)
+        except Exception as exc:  # noqa: BLE001 — 复核库不可用不影响审查
+            log.warning("review library unavailable: %s", exc)
+    if not induction and not optimized:
+        cache[platform] = ""
+        return ""
+    lines = [f"【平台复核库（{platform} · 历史人工复核记忆）】"]
+    if optimized:
+        lines.append("优化提示词：")
+        lines += [f"- {sanitize_untrusted(e.get('content'), 120)}" for e in optimized]
+    if induction:
+        lines.append("归纳记录：")
+        lines += [f"- {sanitize_untrusted(e.get('content'), 160)}" for e in induction]
+    lines.append("与上述历史复核一致的相似情况，按历史结论处理；"
+                 "若当前内容有新的明确违规证据，以当前内容为准。")
+    block = "\n".join(lines) + "\n\n"
+    cache[platform] = block
+    return block
+
 def output_language(settings: dict) -> str:
     """审查结果可读文本的输出语言：与 UI 界面语言一致（settings.ui.language）。
 
@@ -356,9 +394,12 @@ def adjudicate_findings(
                           owner_id=settings.get("_ownerId"), kb_ids=settings.get("_kbIds"))
     knowledge = "\n\n".join(f"[{c['source']} · {c['heading']}]\n{c['text'][:600]}" for c in chunks)
 
+    hint = sanitize_untrusted(settings.get("_promptHint") or "", 600)
+    hint_block = f"【审查侧重（用户规则）】\n{hint}\n\n" if hint else ""
     messages = [
         {"role": "system", "content": _adjudicate_system(output_language(settings)) + (f"\n\n【法规知识片段】\n{knowledge}" if knowledge else "")},
         {"role": "user", "content": (
+            f"{hint_block}{review_library_block(settings, platform)}"
             f"目标平台：{platform or 'Amazon'}\n商品品牌：{brand or '未知'}\n卖家/店铺：{seller or '未知'}\n"
             f"商品标题：{product_name or '未知'}\n\n"
             f"【被审查文本（按来源字段）】\n{joined[:4500]}\n\n"
@@ -471,7 +512,7 @@ def llm_review(texts: dict[str, str], platform: str, settings: dict, make_id) ->
     hint_block = f"【审查侧重（用户规则）】\n{hint}\n\n" if hint else ""
     messages = [
         {"role": "system", "content": _system(output_language(settings)) + "\n\n【法规知识片段】\n" + knowledge},
-        {"role": "user", "content": f"{hint_block}目标平台：{platform or 'Amazon（默认美国站）'}\n\n【待审查文案】\n{joined}"},
+        {"role": "user", "content": f"{hint_block}{review_library_block(settings, platform)}目标平台：{platform or 'Amazon（默认美国站）'}\n\n【待审查文案】\n{joined}"},
     ]
     try:
         # 推理型模型的 reasoning 与 content 共享 max_tokens：默认 4096 会让页面文案

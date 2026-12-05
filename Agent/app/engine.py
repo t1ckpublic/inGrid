@@ -45,6 +45,11 @@ def _exclude_rules(settings: dict) -> tuple[list[str], list[str]]:
 
     return [x.lower() for x in lines(scanner.get("excludeUrlPatterns"))], lines(scanner.get("excludeTextKeywords"))
 
+
+def _scan_language(settings: dict) -> str:
+    """扫描上下文语言：取界面语言（zh/en），未设置时与 LLM 输出语言一致按英文。"""
+    return str((settings.get("ui") or {}).get("language") or "en")
+
 _STAGE_PAUSE = 0.45  # 每个阶段之间的节拍，便于 UI 观察进度
 
 
@@ -165,6 +170,7 @@ def create_exact(target: str, html: str | None = None, source: str = "url",
     llm_rules.attach_to_task(task, task_settings, {
         "platform": platform, "target": target,
         "productName": product.get("name", ""), "keyword": None,
+        "language": _scan_language(task_settings),
     })
     _task_settings[task["id"]] = task_settings
     db.save_record(task, [product], [])
@@ -329,7 +335,8 @@ def create_search(platform: str, keyword: str,
         "completedProducts": 0, "findingsCount": 0,
     }
     task_settings = settings if settings is not None else db.get_settings(owner_id)
-    llm_rules.attach_to_task(task, task_settings, {"platform": platform, "keyword": keyword})
+    llm_rules.attach_to_task(task, task_settings, {"platform": platform, "keyword": keyword,
+                                                  "language": _scan_language(task_settings)})
     _task_settings[task["id"]] = task_settings
     db.save_record(task, [], [])
     _launch(task["id"], _run_search)
@@ -583,6 +590,7 @@ def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", d
             task_settings = settings if settings is not None else db.get_settings(owner_id)
             llm_rules.attach_to_task(task, task_settings, {
                 "platform": platform, "productName": product_name, "brand": brand, "description": description,
+                "language": _scan_language(task_settings),
             })
             _task_settings[task["id"]] = task_settings
             db.save_record(task, [product], [])
@@ -759,6 +767,7 @@ def create_unified(target: str, html: str | None = None,
             llm_rules.attach_to_task(task, task_settings, {
                 "platform": platform, "target": target, "productName": product_name,
                 "brand": brand, "description": description,
+                "language": _scan_language(task_settings),
             })
             _task_settings[task["id"]] = task_settings
             db.save_record(task, products, [])

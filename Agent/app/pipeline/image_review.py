@@ -343,6 +343,14 @@ def model_review(blob: bytes | None, image_id: str | None, product: dict, text: 
                     "brand": llm.sanitize_untrusted(product.get("data", {}).get("brand", ""), 200),
                     "description": llm.sanitize_untrusted(product.get("data", {}).get("description", ""), 1500),
                     "ocr": llm.sanitize_untrusted(text, 4000)}
+        # 规则页的“审查侧重”同样作用于图片审查（仅作为 user 消息中的数据）
+        hint = llm.sanitize_untrusted(settings.get("_promptHint") or "", 600)
+        if hint:
+            metadata["reviewFocus"] = hint
+        # 平台复核库（归纳库 + 优化库）同样在审查初期注入
+        library = llm.review_library_block(settings, platform)
+        if library:
+            metadata["reviewLibrary"] = library
         content: Any = json.dumps(metadata, ensure_ascii=False)
         if blob is not None:
             content = [{"type": "text", "text": content},
