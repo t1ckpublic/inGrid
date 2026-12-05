@@ -112,23 +112,23 @@ def test_cross_user_isolation(anon, alice):
 
 def test_settings_masked_and_isolated(anon, alice):
     payload = {
-        "llm": {"provider": "OpenAI", "apiKey": "sk-supersecretkey1234", "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o-mini"},
+        "llm": {"provider": "OpenAI", "apiKey": "not-a-real-key-1234", "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o-mini"},
         "vision": {"provider": "OpenAI-compatible", "apiKey": "", "baseUrl": "", "model": ""},
     }
     res = anon.put("/api/settings", json=payload)
     assert res.status_code == 200
     got = anon.get("/api/settings").json()
     # 明文永不出接口
-    assert "sk-supersecretkey1234" not in str(got)
+    assert "not-a-real-key-1234" not in str(got)
     assert got["llm"]["apiKey"].startswith("****")
     # 回传脱敏值保存不清空已存密钥
     anon.put("/api/settings", json={**payload, "llm": {**payload["llm"], "apiKey": got["llm"]["apiKey"]}})
-    assert db.get_settings(alice["id"])["llm"]["apiKey"] == "sk-supersecretkey1234"
+    assert db.get_settings(alice["id"])["llm"]["apiKey"] == "not-a-real-key-1234"
 
     # 其它用户看不到 alice 的配置
     make_bob(anon)
     bob_settings = anon.get("/api/settings").json()
-    assert "supersecret" not in str(bob_settings)
+    assert "not-a-real-key" not in str(bob_settings)
 
 
 def test_settings_test_uses_stored_key_for_masked_value(anon, alice, monkeypatch):
@@ -137,7 +137,7 @@ def test_settings_test_uses_stored_key_for_masked_value(anon, alice, monkeypatch
     前端只能拿到脱敏串（****xxxx）。若把它当真实密钥去探测，就会出现
     「保存后测试正常、切走页面再回来就测不通」——本用例锁定该行为。
     """
-    secret = "sk-supersecretkey1234"
+    secret = "not-a-real-key-1234"
     anon.put("/api/settings", json={
         "llm": {"provider": "OpenAI", "apiKey": secret, "baseUrl": "https://api.openai.com/v1", "model": "gpt-4o-mini"},
         "vision": {"provider": "Custom", "apiKey": secret, "baseUrl": "https://vision.invalid/v1", "model": "vision"},
@@ -167,8 +167,8 @@ def test_settings_test_uses_stored_key_for_masked_value(anon, alice, monkeypatch
     # 完全不传 key → 同样回退到已存密钥
     assert anon.post("/api/settings/test", json={"kind": "llm"}).json()["ok"] is True
     # 真正的新明文仍然优先生效
-    assert anon.post("/api/settings/test", json={"kind": "llm", "apiKey": "sk-brand-new-key"}).json()["ok"] is True
-    assert seen["llm"]["llm"]["apiKey"] == "sk-brand-new-key"
+    assert anon.post("/api/settings/test", json={"kind": "llm", "apiKey": "brand-new-key-99"}).json()["ok"] is True
+    assert seen["llm"]["llm"]["apiKey"] == "brand-new-key-99"
 
 
 def test_bearer_token_auth_and_revoke(anon, alice):

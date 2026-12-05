@@ -1,7 +1,7 @@
 # 关于扫描
 1. 扒取的图片只有一张，既商品图的第一张，应当把所有的商品图扒取下来
    ```
-   https://www.amazon.com/-/zh/dp/B0FGYCJ7NJ/ref=sr_1_1_mod_primary_new?_encoding=UTF8&content-id=amzn1.sym.a64ac9fc-2717-4051-ae96-b2a9a2a6b039&dib=eyJ2IjoiMSJ9.9cAkpMyV23-Ih9Ql0KaiJt3mUl8-q1xR0xUTXa6a9RGh5V5f5IcPgVTgXUi3qsyeRvpi_0NEuu-k0GDH74JAUZd3wBOvRMz6-qqv3UIsqGPmIdzPDlferMFOhOT0v4SYxz0UyYi3R8zB-8VpGvgddHjkRvyArAGevmBOFFB3rD7tsWz_nGTKJDn6WU_-5-gZe90OrobRZRWBHDVMAKZXIs-rk6E-XeTrUAmcwyQzp9M.vR-iMxNd-oX4iOPeySo6-s6zXiWXOZUmb-FFXTxrRpM&dib_tag=se&keywords=electronics%2Btablets&pd_rd_r=a7fa41f4-6e86-4211-b350-7e7bdb3717b3&pd_rd_w=SBdO8&pd_rd_wg=9z4IO&qid=1791364379&sr=8-1&th=1
+   https://www.amazon.com/-/zh/dp/B0FGYCJ7NJ/ref=sr_1_1_mod_primary_new?_encoding=UTF8&content-id=amzn1.sym.a64ac9fc-2717-4051-ae96-b2a9a2a6b039&dib=<REDACTED>&dib_tag=se&keywords=electronics%2Btablets&pd_rd_r=<REDACTED>&pd_rd_w=SBdO8&pd_rd_wg=9z4IO&qid=1791364379&sr=8-1&th=1
 
    以该链接作为母版，进行网页结构分析
    扒取的图片有：

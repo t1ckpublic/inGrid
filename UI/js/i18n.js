@@ -343,6 +343,7 @@
     'Password (min 8 chars)': '密码（至少 8 位）',
     'Username must be 2-32 chars of letters, digits, _ . -': '用户名需为 2-32 位字母、数字、下划线、点或短横线',
     'Password must be at least 8 characters': '密码至少 8 位',
+    'Password must be at least 8 characters with letters and digits': '密码至少 8 位，且需包含字母和数字',
     'Create': '创建',
     'Password reset': '密码已重置',
     'New password for': '新密码（用户',
@@ -780,7 +781,27 @@
     'Image visual risks': '图片画面风险',
     'Page text and image text risks': '页面文字与图片文字风险',
     /* 项目页筛选 */
-    'Task type': '任务类型'
+    'Task type': '任务类型',
+    /* ---- 二次验证（2FA）---- */
+    'Security': '安全',
+    'Two-factor authentication': '双重验证',
+    'Add a time-based one-time code (TOTP) to your login.': '为登录增加基于时间的一次性动态码（TOTP）。',
+    'When enabled, signing in also requires a 6-digit code from your authenticator app.': '启用后，登录时还需输入验证器 App 显示的 6 位动态码。',
+    'Enable two-factor authentication': '启用双重验证',
+    'Scan the QR code with your authenticator app, then enter the 6-digit code to confirm.': '用验证器 App 扫描二维码，然后输入 6 位动态码确认。',
+    'Manual key': '手动密钥',
+    '6-digit code': '6 位动态码',
+    'Confirm and enable': '确认并启用',
+    'Two-factor authentication is on. Your next sign-in will require a code.': '双重验证已开启。下次登录需要输入动态码。',
+    'Regenerate recovery codes': '重置恢复码',
+    'On': '开启',
+    'Recovery codes (copy now — shown once)': '恢复码（请立即复制 — 仅显示一次）',
+    'Enter the 6-digit code': '请输入 6 位动态码',
+    'Two-factor authentication enabled': '双重验证已启用',
+    'Two-factor authentication disabled': '双重验证已关闭',
+    'Recovery codes regenerated': '恢复码已重置',
+    'Two-factor code': '双重验证码',
+    'Two-factor code required': '需要输入双重验证码'
   };
 
   function t(key) {

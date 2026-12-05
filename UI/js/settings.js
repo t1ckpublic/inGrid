@@ -230,3 +230,95 @@
 
   load();
 })();
+
+/* ---- 二次验证（TOTP） ---- */
+(function () {
+  'use strict';
+  var card = document.getElementById('twofa-card');
+  if (!card) return;
+  var ui = window.CP.ui;
+  function t(k) { return (window.CP.i18n && window.CP.i18n.t) ? window.CP.i18n.t(k) : k; }
+  function el(id) { return ui.byId(id); }
+
+  var offWrap = el('twofa-off');
+  var setupWrap = el('twofa-setup');
+  var onWrap = el('twofa-on');
+  var statusEl = el('twofa-status');
+
+  function renderStatus(enabled) {
+    statusEl.innerHTML = enabled
+      ? '<span class="live-dot ok"></span><span>' + t('On') + '</span>'
+      : '<span class="live-dot"></span><span>' + t('Off') + '</span>';
+    offWrap.classList.toggle('hidden', enabled);
+    onWrap.classList.toggle('hidden', !enabled);
+    if (!enabled) setupWrap.classList.add('hidden');
+    ui.refreshIcons();
+  }
+
+  function showRecovery(codes) {
+    var wrap = el('twofa-recovery-wrap');
+    wrap.classList.remove('hidden');
+    wrap.innerHTML = '<div class="field"><label class="label">' + t('Recovery codes (copy now — shown once)') + '</label>' +
+      '<pre class="mono" style="padding:0.75rem;background:var(--muted);border-radius:8px;line-height:1.9">' +
+      ui.esc((codes || []).join('\n')) + '</pre></div>';
+  }
+
+  function load() {
+    window.CP.api.get('/api/auth/2fa/status').then(function (res) {
+      renderStatus(!!res.enabled);
+    }).catch(function () { renderStatus(false); });
+  }
+
+  el('twofa-enable').addEventListener('click', function () {
+    window.CP.api.post('/api/auth/2fa/setup', {}).then(function (res) {
+      offWrap.classList.add('hidden');
+      setupWrap.classList.remove('hidden');
+      el('twofa-qr').src = res.qrDataUri;
+      el('twofa-secret').value = res.secret;
+      el('twofa-code').value = '';
+    }).catch(function (e) { ui.toast(e.message || String(e)); });
+  });
+
+  el('twofa-cancel').addEventListener('click', function () {
+    setupWrap.classList.add('hidden');
+    renderStatus(false);
+    load();
+  });
+
+  el('twofa-confirm').addEventListener('click', function () {
+    var code = el('twofa-code').value.trim();
+    if (!/^\d{6}$/.test(code)) { ui.toast(t('Enter the 6-digit code')); return; }
+    window.CP.api.post('/api/auth/2fa/confirm', { code: code }).then(function (res) {
+      setupWrap.classList.add('hidden');
+      renderStatus(true);
+      showRecovery(res.recoveryCodes);
+      ui.toast(t('Two-factor authentication enabled'));
+    }).catch(function (e) { ui.toast(e.message || String(e)); });
+  });
+
+  el('twofa-disable').addEventListener('click', function () {
+    window.CP.api.post('/api/auth/2fa/disable', {}).then(function () {
+      el('twofa-recovery-wrap').classList.add('hidden');
+      renderStatus(false);
+      ui.toast(t('Two-factor authentication disabled'));
+    }).catch(function (e) { ui.toast(e.message || String(e)); });
+  });
+
+  el('twofa-regen').addEventListener('click', function () {
+    window.CP.api.post('/api/auth/2fa/recovery', {}).then(function (res) {
+      showRecovery(res.recoveryCodes);
+      ui.toast(t('Recovery codes regenerated'));
+    }).catch(function (e) { ui.toast(e.message || String(e)); });
+  });
+
+  el('twofa-copy').addEventListener('click', function () {
+    var v = el('twofa-secret');
+    v.select();
+    var done = function () { ui.toast(t('Copied')); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(v.value).then(done, function () { document.execCommand('copy'); done(); });
+    } else { document.execCommand('copy'); done(); }
+  });
+
+  load();
+})();

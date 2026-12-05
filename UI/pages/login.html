@@ -6,10 +6,10 @@
     <title data-i18n="Sign in · inGrid">Sign in · inGrid</title>
     <link rel="icon" type="image/png" href="../img/icon-black.png" media="(prefers-color-scheme: light)">
     <link rel="icon" type="image/png" href="../img/icon-white.png" media="(prefers-color-scheme: dark)">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist-mono@5/index.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist@5/index.css" integrity="sha384-qQb+tVbtCROqSUCVa7tBnSGDMFmH8grp7Yoe3BI1iVlUomAJykJS5/x7EuTxvbAG" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/geist-mono@5/index.css" integrity="sha384-yBLXktlmx4IxG9XSkONF/ZbxDziq+LjjfCUMV09F0SgJn3SanHxwmQ/B1JTDbuR2" crossorigin="anonymous">
     <link rel="stylesheet" href="../css/app.css">
-    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js" integrity="sha384-+8nbzwDAyu5kAjqtR/XKxIgPHQD2TflvbZgeDZn5t3JP+OOogNH1jXnfel8ZAgzS" crossorigin="anonymous"></script>
 </head>
 <body class="min-h-screen font-sans antialiased">
   <div class="login-wrap">
@@ -30,6 +30,10 @@
       <div class="field">
         <label class="label" for="password" data-i18n="Password">Password</label>
         <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="field hidden" id="totp-field">
+        <label class="label" for="totp" data-i18n="Two-factor code">Two-factor code</label>
+        <input class="input mono" id="totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
       </div>
       <p class="image-error hidden" id="login-error" role="alert"></p>
       <button type="submit" class="btn btn-primary w-full" id="login-submit">

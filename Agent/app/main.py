@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import os
 import time
 from typing import Any
@@ -20,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from . import auth, db, engine
+from . import auth, crypto, db, engine, totp
 from .config import IMAGES_DIR, REFERENCES_DIR
 from .pipeline import image_review, llm, llm_rules, ocr, rag, report, review, synthesis
 from .uploads import ImageUploadLimitMiddleware
@@ -88,6 +89,7 @@ class PoolResetIn(BaseModel):
 class LoginIn(BaseModel):
     username: str
     password: str
+    totp: str | None = None
 
 
 class PasswordChangeIn(BaseModel):
@@ -289,6 +291,16 @@ def login(body: LoginIn, request: Request, response: Response) -> dict:
         raise HTTPException(status_code=401, detail="Invalid username or password")
     if user.get("status") != "active":
         raise HTTPException(status_code=403, detail="Account disabled")
+
+    # 二次验证（TOTP）：已启用时密码通过后仍需动态码或恢复码
+    twofa = db.get_user_2fa(user["id"])
+    if twofa["two_factor_enabled"]:
+        code = (body.totp or "").strip()
+        if not code:
+            return {"requireTotp": True}
+        if not _verify_two_factor(user, twofa, code):
+            raise HTTPException(status_code=401, detail="Invalid two-factor code")
+
     auth.reset_login_rate(username, ip)
     db.update_user(user["id"], last_login_at=db.now_ms())
     session = auth.create_session(response, user["id"], ip, request.headers.get("user-agent", ""))
@@ -312,18 +324,116 @@ def me(request: Request, user: dict = UserDep) -> dict:
     }
 
 
+def _password_error(password: str | None) -> str | None:
+    """密码强度校验：≥8 位且同时含字母与数字；返回 None 表示通过。"""
+    pwd = password or ""
+    if len(pwd) < 8:
+        return "password must be at least 8 characters"
+    if not any(c.isalpha() for c in pwd) or not any(c.isdigit() for c in pwd):
+        return "password must contain both letters and digits"
+    return None
+
+
 @app.put("/api/auth/password")
 def change_password(body: PasswordChangeIn, request: Request, user: dict = UserDep,
                     _csrf: None = Depends(auth.require_csrf)) -> dict:
     if not auth.verify_password(body.oldPassword, user["salt"], user["password_hash"]):
         raise HTTPException(status_code=403, detail="Old password incorrect")
-    if len(body.newPassword or "") < 8:
-        raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
+    err = _password_error(body.newPassword)
+    if err:
+        raise HTTPException(status_code=422, detail=err)
     salt, digest = auth.hash_password(body.newPassword)
     db.update_user(user["id"], password_hash=digest, salt=salt)
     # 改密后踢掉其它会话（当前会话保留）
     auth.audit(user, "auth.password_changed", request=request)
     return {"ok": True}
+
+
+# ---------------- 二次验证（TOTP / RFC 6238） ----------------
+
+class TwoFactorConfirmIn(BaseModel):
+    code: str
+
+
+def _verify_two_factor(user: dict, twofa: dict, code: str) -> bool:
+    """校验 6 位动态码；失败时再尝试单次恢复码（命中即消费并移除）。"""
+    secret = crypto.decrypt_secret(twofa["totp_secret"])
+    if secret and totp.verify(secret, code):
+        return True
+    try:
+        hashes = json.loads(twofa["recovery_codes"] or "[]")
+    except ValueError:
+        hashes = []
+    digest = totp.hash_recovery_code(code)
+    if digest in hashes:
+        hashes.remove(digest)
+        db.update_user(user["id"], recovery_codes=json.dumps(hashes))
+        return True
+    return False
+
+
+def _twofa_qr_data_uri(secret: str, account: str) -> str:
+    """生成验证器 App 扫码用的二维码（PNG data URI）。"""
+    import qrcode
+
+    uri = totp.provisioning_uri(secret, account)
+    img = qrcode.make(uri)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+@app.get("/api/auth/2fa/status")
+def twofa_status(user: dict = UserDep) -> dict:
+    twofa = db.get_user_2fa(user["id"])
+    return {"enabled": twofa["two_factor_enabled"]}
+
+
+@app.post("/api/auth/2fa/setup")
+def twofa_setup(request: Request, user: dict = UserDep,
+                _csrf: None = Depends(auth.require_csrf)) -> dict:
+    """生成新密钥（暂未启用），返回二维码与密钥供用户绑定验证器。"""
+    secret = totp.generate_secret()
+    db.update_user(user["id"], totp_secret=crypto.encrypt_secret(secret), two_factor_enabled=0)
+    auth.audit(user, "auth.2fa_setup", request=request)
+    return {"secret": secret, "otpauthUri": totp.provisioning_uri(secret, user["username"]),
+            "qrDataUri": _twofa_qr_data_uri(secret, user["username"])}
+
+
+@app.post("/api/auth/2fa/confirm")
+def twofa_confirm(body: TwoFactorConfirmIn, request: Request, user: dict = UserDep,
+                  _csrf: None = Depends(auth.require_csrf)) -> dict:
+    """校验当前动态码并启用 2FA；返回一次性恢复码（仅此一次展示）。"""
+    twofa = db.get_user_2fa(user["id"])
+    secret = crypto.decrypt_secret(twofa["totp_secret"])
+    if not secret or not totp.verify(secret, body.code):
+        raise HTTPException(status_code=400, detail="Invalid code")
+    codes = totp.generate_recovery_codes()
+    db.update_user(user["id"], two_factor_enabled=1,
+                   recovery_codes=json.dumps([totp.hash_recovery_code(c) for c in codes]))
+    auth.audit(user, "auth.2fa_enabled", request=request)
+    return {"enabled": True, "recoveryCodes": codes}
+
+
+@app.post("/api/auth/2fa/disable")
+def twofa_disable(request: Request, user: dict = UserDep,
+                  _csrf: None = Depends(auth.require_csrf)) -> dict:
+    db.update_user(user["id"], two_factor_enabled=0, totp_secret="", recovery_codes="")
+    auth.audit(user, "auth.2fa_disabled", request=request)
+    return {"enabled": False}
+
+
+@app.post("/api/auth/2fa/recovery")
+def twofa_recovery(request: Request, user: dict = UserDep,
+                   _csrf: None = Depends(auth.require_csrf)) -> dict:
+    """重新生成恢复码（旧码全部作废）。"""
+    twofa = db.get_user_2fa(user["id"])
+    if not twofa["two_factor_enabled"]:
+        raise HTTPException(status_code=400, detail="Two-factor authentication is not enabled")
+    codes = totp.generate_recovery_codes()
+    db.update_user(user["id"], recovery_codes=json.dumps([totp.hash_recovery_code(c) for c in codes]))
+    auth.audit(user, "auth.2fa_recovery", request=request)
+    return {"recoveryCodes": codes}
 
 
 # ---------------- API tokens（浏览器扩展） ----------------
@@ -403,8 +513,9 @@ def admin_create_user(body: UserCreateIn, request: Request, admin: dict = AdminD
     username = (body.username or "").strip()
     if not re.fullmatch(r"[\w.\-]{2,32}", username):
         raise HTTPException(status_code=422, detail="username must be 2-32 chars of letters, digits, _ . -")
-    if len(body.password or "") < 8:
-        raise HTTPException(status_code=422, detail="password must be at least 8 characters")
+    err = _password_error(body.password)
+    if err:
+        raise HTTPException(status_code=422, detail=err)
     if body.role not in ("user", "admin"):
         raise HTTPException(status_code=422, detail="role must be user or admin")
     if db.get_user_by_name(username):

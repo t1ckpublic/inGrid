@@ -202,6 +202,55 @@
           <div class="stack" id="token-list"></div>
         </div>
 
+        <div class="card" id="twofa-card">
+          <div class="card-head">
+            <div class="stack">
+              <span class="meta" data-i18n="Security">Security</span>
+              <span class="section-title" data-i18n="Two-factor authentication">Two-factor authentication</span>
+              <span class="subtitle" data-i18n="Add a time-based one-time code (TOTP) to your login.">Add a time-based one-time code (TOTP) to your login.</span>
+            </div>
+            <span id="twofa-status"><span class="live-dot"></span><span data-i18n="Off">Off</span></span>
+          </div>
+          <hr class="hr">
+          <div id="twofa-off" class="stack hidden">
+            <p class="subtitle" data-i18n="When enabled, signing in also requires a 6-digit code from your authenticator app.">When enabled, signing in also requires a 6-digit code from your authenticator app.</p>
+            <div>
+              <button type="button" class="btn btn-secondary" id="twofa-enable"><i class="ic" data-lucide="shield-check"></i> <span data-i18n="Enable two-factor authentication">Enable two-factor authentication</span></button>
+            </div>
+          </div>
+          <div id="twofa-setup" class="stack hidden">
+            <p class="subtitle" data-i18n="Scan the QR code with your authenticator app, then enter the 6-digit code to confirm.">Scan the QR code with your authenticator app, then enter the 6-digit code to confirm.</p>
+            <div class="flex gap-3 items-start">
+              <img id="twofa-qr" alt="TOTP QR" width="180" height="180" style="border-radius:8px;background:#fff;padding:6px">
+              <div class="stack grow">
+                <div class="field">
+                  <label class="label" data-i18n="Manual key">Manual key</label>
+                  <div class="flex gap-2">
+                    <input class="input mono grow" id="twofa-secret" type="text" readonly>
+                    <button type="button" class="btn btn-ghost btn-sm" id="twofa-copy"><i class="ic" data-lucide="copy"></i> <span data-i18n="Copy">Copy</span></button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label class="label" for="twofa-code" data-i18n="6-digit code">6-digit code</label>
+                  <input class="input mono" id="twofa-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="btn btn-primary" id="twofa-confirm"><span data-i18n="Confirm and enable">Confirm and enable</span></button>
+                  <button type="button" class="btn btn-ghost" id="twofa-cancel"><span data-i18n="Cancel">Cancel</span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="twofa-on" class="stack hidden">
+            <p class="subtitle" data-i18n="Two-factor authentication is on. Your next sign-in will require a code.">Two-factor authentication is on. Your next sign-in will require a code.</p>
+            <div class="stack hidden" id="twofa-recovery-wrap"></div>
+            <div class="row-actions">
+              <button type="button" class="btn btn-secondary" id="twofa-regen"><i class="ic" data-lucide="key-round"></i> <span data-i18n="Regenerate recovery codes">Regenerate recovery codes</span></button>
+              <button type="button" class="btn btn-ghost danger" id="twofa-disable"><span data-i18n="Disable">Disable</span></button>
+            </div>
+          </div>
+        </div>
+
         <div class="flex items-center justify-between">
           <span class="tiny" id="autosave-note" data-i18n="Changes are saved automatically.">Changes are saved automatically.</span>
           <button type="button" class="btn btn-primary" id="save"><i class="ic" data-lucide="save"></i> <span data-i18n="Save Settings">Save Settings</span></button>

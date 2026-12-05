@@ -9,6 +9,7 @@ import uuid
 from typing import Any
 
 from .config import DB_PATH
+from . import crypto
 
 _lock = threading.RLock()
 _conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
@@ -183,6 +184,13 @@ with _lock:
                      ("attempts", "INTEGER NOT NULL DEFAULT 1")):
         if col not in tu_cols:
             _conn.execute(f"ALTER TABLE token_usage ADD COLUMN {col} {ddl}")
+    # 惰性加列：users 补二次验证（2FA）字段（TOTP 密钥加密存储，恢复码只存哈希）
+    usr_cols = {row[1] for row in _conn.execute("PRAGMA table_info(users)")}
+    for col, ddl in (("totp_secret", "TEXT NOT NULL DEFAULT ''"),
+                     ("two_factor_enabled", "INTEGER NOT NULL DEFAULT 0"),
+                     ("recovery_codes", "TEXT NOT NULL DEFAULT ''")):
+        if col not in usr_cols:
+            _conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
     _conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_owner ON tasks(owner_id)")
     _conn.commit()
 
@@ -201,6 +209,16 @@ def _dump(obj: Any) -> str:
 
 def _load(raw: str) -> Any:
     return json.loads(raw)
+
+
+def _map_secret_fields(obj: Any, fn) -> Any:
+    """递归遍历设置结构，对键名 apiKey 的字符串字段做加密/解密变换。"""
+    if isinstance(obj, dict):
+        return {k: (fn(v) if k == "apiKey" and isinstance(v, str) else _map_secret_fields(v, fn))
+                for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_map_secret_fields(v, fn) for v in obj]
+    return obj
 
 
 # ---------------- tasks / records ----------------
@@ -407,17 +425,18 @@ def record_token_usage(model: str, kind: str, source: str,
 
 def token_usage_since(since_ms: int, owner_id: str | None = None) -> list[dict]:
     """返回 since_ms 以来的全部计量记录（按时间升序）。"""
+    # 列名白名单（硬编码常量，绝不来自外部输入）
     cols = ("ts, model, kind, source, prompt_tokens, completion_tokens, total_tokens,"
             " latency_ms, status, error_kind, attempts")
     with _lock:
         if owner_id:
             rows = _conn.execute(
-                f"SELECT {cols} FROM token_usage WHERE ts >= ? AND owner_id = ? ORDER BY ts ASC",
+                "SELECT " + cols + " FROM token_usage WHERE ts >= ? AND owner_id = ? ORDER BY ts ASC",
                 (since_ms, owner_id),
             ).fetchall()
         else:
             rows = _conn.execute(
-                f"SELECT {cols} FROM token_usage WHERE ts >= ? ORDER BY ts ASC",
+                "SELECT " + cols + " FROM token_usage WHERE ts >= ? ORDER BY ts ASC",
                 (since_ms,),
             ).fetchall()
     return [dict(r) for r in rows]
@@ -663,7 +682,7 @@ def get_settings(user_id: str | None = None) -> dict:
             row = _conn.execute("SELECT data FROM settings WHERE id = 1").fetchone()
     if row:
         # 用户在 UI 中显式保存过：环境变量只补齐空字段，绝不覆盖用户的选择
-        settings = _load(row["data"])
+        settings = _map_secret_fields(_load(row["data"]), crypto.decrypt_secret)
         vision = settings.setdefault("vision", {})
         for key, val in DEFAULT_SETTINGS["vision"].items():
             vision.setdefault(key, val)
@@ -698,14 +717,16 @@ def save_settings(settings: dict, user_id: str | None = None) -> dict:
     settings = {k: v for k, v in settings.items() if not k.startswith("_")}
     # 结构归一：老客户端（不带 llmProfiles）提交时由扁平字段补出单条配置，避免配置丢失
     _normalize_profiles(settings)
+    # 敏感字段（apiKey）静态加密后落库
+    encrypted = _map_secret_fields(settings, crypto.encrypt_secret)
     with _lock:
         if user_id:
             _conn.execute(
                 "INSERT OR REPLACE INTO user_settings (user_id, data) VALUES (?, ?)",
-                (user_id, _dump(settings)),
+                (user_id, _dump(encrypted)),
             )
         else:
-            _conn.execute("INSERT OR REPLACE INTO settings (id, data) VALUES (1, ?)", (_dump(settings),))
+            _conn.execute("INSERT OR REPLACE INTO settings (id, data) VALUES (1, ?)", (_dump(encrypted),))
         _conn.commit()
     return settings
 
@@ -747,6 +768,19 @@ def get_user_by_name(username: str) -> dict | None:
     return _user_from_row(row) if row else None
 
 
+def get_user_2fa(user_id: str) -> dict:
+    """读取用户的二次验证字段（密钥/恢复码为敏感信息，不进 _user_from_row）。"""
+    with _lock:
+        row = _conn.execute(
+            "SELECT totp_secret, two_factor_enabled, recovery_codes FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    if not row:
+        return {"totp_secret": "", "two_factor_enabled": False, "recovery_codes": ""}
+    return {"totp_secret": row["totp_secret"] or "",
+            "two_factor_enabled": bool(row["two_factor_enabled"]),
+            "recovery_codes": row["recovery_codes"] or ""}
+
+
 def count_users() -> int:
     with _lock:
         return int(_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
@@ -770,7 +804,8 @@ def list_users() -> list[dict]:
 
 
 def update_user(user_id: str, **fields: Any) -> None:
-    allowed = {"password_hash", "salt", "role", "status", "last_login_at"}
+    allowed = {"password_hash", "salt", "role", "status", "last_login_at",
+               "totp_secret", "two_factor_enabled", "recovery_codes"}
     sets = [(k, v) for k, v in fields.items() if k in allowed]
     if not sets:
         return
