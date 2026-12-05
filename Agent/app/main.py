@@ -1051,10 +1051,21 @@ class ReviewActionIn(BaseModel):
     note: str | None = None
 
 
-def _review_queue_entry(finding: dict, task: dict, review: dict | None) -> dict:
+def _record_label(rec: dict) -> str:
+    """项目显示名：优先关键词/商品名，其次解析出的商品标题，最后才回退到链接。"""
+    task = rec["task"]
+    name = task.get("keyword") or task.get("productName")
+    if not name:
+        for product in rec.get("productList") or []:
+            name = (product.get("data") or {}).get("name") or product.get("name")
+            if name:
+                break
+    return name or task.get("target") or task["id"]
+
+
+def _review_queue_entry(finding: dict, task: dict, review: dict | None, label: str) -> dict:
     return {
-        "finding": finding, "taskId": task["id"],
-        "taskLabel": task.get("target") or task.get("keyword") or task["id"],
+        "finding": finding, "taskId": task["id"], "taskLabel": label,
         "platform": task.get("platform"), "taskCreatedAt": task.get("createdAt"),
         "review": review,
     }
@@ -1096,26 +1107,29 @@ def review_queue(status: str | None = Query(default=None),
         for rec in db.list_records(owner_id=user["id"]):
             if not _platform_ok(rec["task"]):
                 continue
+            label = _record_label(rec)
             for f in rec["findingList"]:
                 if severity and f.get("severity") != severity:
                     continue
                 if category and (f.get("category") or "Other") != category:
                     continue
-                entries.append(_review_queue_entry(f, rec["task"], reviews_by_finding.get(f.get("id"))))
+                entries.append(_review_queue_entry(f, rec["task"], reviews_by_finding.get(f.get("id")), label))
     elif status and status != "pending":
         reviews = {r["findingId"]: r for r in db.list_reviews(user["id"], status=status, limit=limit)}
         for rec in db.list_records(owner_id=user["id"]):
             if not _platform_ok(rec["task"]):
                 continue
+            label = _record_label(rec)
             for f in rec["findingList"]:
                 if f.get("id") in reviews:
                     if severity and f.get("severity") != severity:
                         continue
-                    entries.append(_review_queue_entry(f, rec["task"], reviews[f["id"]]))
+                    entries.append(_review_queue_entry(f, rec["task"], reviews[f["id"]], label))
     else:
         for rec in db.list_records(owner_id=user["id"]):
             if not _platform_ok(rec["task"]):
                 continue
+            label = _record_label(rec)
             for f in rec["findingList"]:
                 r_status = review_index.get(f.get("id"), "pending")
                 if r_status != "pending":
@@ -1124,7 +1138,7 @@ def review_queue(status: str | None = Query(default=None),
                     continue
                 if not severity and f.get("severity") not in _REVIEW_WORTHY:
                     continue
-                entries.append(_review_queue_entry(f, rec["task"], None))
+                entries.append(_review_queue_entry(f, rec["task"], None, label))
     sev_order = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Info": 4}
     entries.sort(key=lambda e: (sev_order.get(e["finding"].get("severity"), 5),
                                 -(e["taskCreatedAt"] or 0)))

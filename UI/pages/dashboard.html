@@ -166,6 +166,10 @@
 
       .page-head-actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
       .input-sm { padding: 0.25rem 0.5rem; font-size: 0.78rem; height: auto; }
+      /* 不支持 base-select 时，为背景雪佛龙图标留出右侧空间 */
+      @supports not (appearance: base-select) {
+        select.input-sm { padding-right: 1.75rem; background-position: right 0.4rem center; }
+      }
 
       /* 响应式：窄屏全部单列铺满，禁止编辑（Improvement.md 2.1 响应式要求） */
       @media (max-width: 899px) {

@@ -953,7 +953,7 @@ html.dark .brand-logo-inverse { display: block; }
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
 .toolbar .grow { flex: 1 1 15rem; min-width: 0; }
 .filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.select-auto { width: auto; min-width: 9rem; }
+.select-auto { width: auto; min-width: 9rem; justify-self: start; }
 .search-input { position: relative; }
 .search-input .input { padding-left: calc(var(--spacing) * 8); }
 .search-input .lead { position: absolute; left: calc(var(--spacing) * 3); top: 50%; transform: translateY(-50%); color: var(--color-text-muted); pointer-events: none; }
@@ -1388,3 +1388,69 @@ img { max-width: 100%; }
 .login-brand { display: flex; align-items: center; justify-content: center; gap: var(--space-3); }
 .login-brand img { width: 2.25rem; height: 2.25rem; }
 .login-brand strong { font-size: 1.05rem; letter-spacing: 0.02em; }
+
+/* ---- 原生下拉框外观（与复核页项目下拉保持一致，仅视觉） ---- */
+select.input, select.select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: calc(var(--spacing) * 8);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23888f98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right calc(var(--spacing) * 3) center;
+  background-size: 1rem 1rem;
+  cursor: pointer;
+}
+select.input:disabled, select.select:disabled { cursor: not-allowed; }
+
+/* 可定制下拉（Chrome/Edge 135+、Safari 27）：展开列表与复核页项目下拉一致；
+ * Firefox 等不支持 base-select 的浏览器自动回退为原生下拉，不影响使用。 */
+@supports (appearance: base-select) {
+  select.input, select.select {
+    appearance: base-select;
+    align-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+    padding-right: calc(var(--spacing) * 8);
+    /* 与不支持 base-select 的浏览器共用同一张雪佛龙背景图，收起态完全一致 */
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23888f98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right calc(var(--spacing) * 3) center;
+    background-size: 1rem 1rem;
+  }
+  /* 选中文字保持单行并省略，避免变窄时换行导致控件高度跳动 */
+  select.input::selectedcontent, select.select::selectedcontent {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* 隐藏浏览器默认箭头，统一由背景图绘制 */
+  select.input::picker-icon, select.select::picker-icon { display: none; }
+  /* 展开时高亮边框；鼠标点击收起后不再保留高亮（键盘聚焦仍保留） */
+  select.input:open, select.select:open { border-color: var(--ring); }
+  select.input:focus:not(:focus-visible):not(:open), select.select:focus:not(:focus-visible):not(:open) {
+    border-color: var(--border);
+  }
+  select.input::picker(select), select.select::picker(select) {
+    appearance: base-select;
+    margin-top: 4px;
+    padding: 0.25rem;
+    border: 1px solid var(--color-border);
+    border-radius: calc(var(--radius) * 0.68);
+    background: var(--card);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+  select.input option, select.select option {
+    padding: 0.35rem 0.5rem;
+    border-radius: calc(var(--radius) * 0.45);
+    font-size: 0.82rem;
+  }
+  select.input option:hover, select.select option:hover { background: var(--muted); }
+  select.input option:checked, select.select option:checked {
+    background: color-mix(in srgb, var(--primary) 12%, var(--background));
+  }
+  /* 与自定义下拉的实心高亮一致，不额外显示系统勾选标记 */
+  select.input option::checkmark, select.select option::checkmark { display: none; }
+}
