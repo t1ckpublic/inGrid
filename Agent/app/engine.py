@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -45,6 +46,75 @@ def _exclude_rules(settings: dict) -> tuple[list[str], list[str]]:
     return [x.lower() for x in lines(scanner.get("excludeUrlPatterns"))], lines(scanner.get("excludeTextKeywords"))
 
 _STAGE_PAUSE = 0.45  # 每个阶段之间的节拍，便于 UI 观察进度
+
+
+# ---------------- 扫描器网络参数：超时 / 重试 / 请求延迟 ----------------
+
+_request_lock = threading.Lock()
+_next_request_at = 0.0  # 进程级节流：下一次允许发起请求的时间点（monotonic）
+
+
+def _scanner_limits(settings: dict) -> tuple[float, int, float]:
+    """读取扫描器网络参数：超时秒数、重试次数、请求间隔秒数。"""
+    scanner = settings.get("scanner") or {}
+    try:
+        timeout = max(1.0, float(scanner.get("timeout") or 30000) / 1000.0)
+    except (TypeError, ValueError):
+        timeout = 30.0
+    try:
+        retries = max(0, int(scanner.get("retryCount") or 0))
+    except (TypeError, ValueError):
+        retries = 0
+    try:
+        delay = max(0.0, float(scanner.get("requestDelay") or 0) / 1000.0)
+    except (TypeError, ValueError):
+        delay = 0.0
+    return timeout, retries, delay
+
+
+def _throttle(delay: float) -> None:
+    """全局请求节流：让并发线程发起的请求也按固定间隔排队（delay<=0 时不限速）。"""
+    if delay <= 0:
+        return
+    global _next_request_at
+    with _request_lock:
+        now = time.monotonic()
+        if _next_request_at > now:
+            time.sleep(_next_request_at - now)
+            now = time.monotonic()
+        _next_request_at = now + delay
+
+
+def _fetch_page(url: str, settings: dict) -> str:
+    """按扫描器设置抓取页面：请求间隔节流 + 失败重试。"""
+    timeout, retries, delay = _scanner_limits(settings)
+    attempt = 0
+    while True:
+        _throttle(delay)
+        try:
+            return fetch.fetch_page(url, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 — 统一按重试策略处理
+            attempt += 1
+            if attempt > retries:
+                raise
+            logging.getLogger("engine").warning(
+                "page fetch failed (%d/%d) %s: %s", attempt, retries + 1, url[:120], exc)
+            time.sleep(min(2.0, 0.4 * attempt))
+
+
+def _download_image(url: str, settings: dict) -> bytes | None:
+    """按扫描器设置下载图片：请求间隔节流，失败（返回 None）时重试。"""
+    timeout, retries, delay = _scanner_limits(settings)
+    attempt = 0
+    while True:
+        _throttle(delay)
+        blob = fetch.download_image(url, timeout=timeout)
+        if blob is not None or attempt >= retries:
+            return blob
+        attempt += 1
+        logging.getLogger("engine").warning(
+            "image download failed (%d/%d) %s", attempt, retries + 1, url[:120])
+        time.sleep(min(2.0, 0.4 * attempt))
 
 
 def _new_stages() -> list[dict]:
@@ -167,7 +237,7 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
                 if supplied:
                     rec["_html"] = supplied
                 else:
-                    html = fetch.fetch_page(product["url"], timeout=settings["scanner"]["timeout"] / 1000)
+                    html = _fetch_page(product["url"], settings)
                     rec["_html"] = html  # 仅线程内传递，不落库
             elif name == "Product identification":
                 extracted = fetch.extract_product(rec.get("_html", ""), product["url"])
@@ -181,7 +251,7 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
                 rec["_images"] = []
                 rec["_imageFiles"] = []
                 for url in rec["_extracted"].pop("imageUrls", [])[:12]:
-                    blob = fetch.download_image(url)
+                    blob = _download_image(url, settings)
                     # 真实图片 + OCR 预过滤（剔除图标/小图，仅商品介绍图进入 OCR）
                     if blob and ocr.is_image_bytes(blob) and ocr.passes_ocr_prefilter(blob):
                         fname = ocr.save_image(product["id"], len(rec["_images"]), blob)
@@ -291,7 +361,7 @@ def _analyze_product(task: dict, product: dict, settings: dict, stop: threading.
             extracted = product["data"]
             advance(30, 3)
         else:
-            html = fetch.fetch_page(product["url"], timeout=settings["scanner"]["timeout"] / 1000)
+            html = _fetch_page(product["url"], settings)
             if advance(25, 1):
                 return
             extracted = fetch.extract_product(html, product["url"])
@@ -300,7 +370,7 @@ def _analyze_product(task: dict, product: dict, settings: dict, stop: threading.
             image_blobs = []
             image_files = []
             for url in extracted.pop("imageUrls", [])[:6]:
-                blob = fetch.download_image(url)
+                blob = _download_image(url, settings)
                 if blob and ocr.is_image_bytes(blob) and ocr.passes_ocr_prefilter(blob):
                     image_files.append(ocr.save_image(product["id"], len(image_blobs), blob))
                     image_blobs.append(blob)
@@ -809,8 +879,7 @@ def _run_unified(task_id: str, stop: threading.Event) -> None:
                 page["name"] = page["url"]
             elif name == "Page discovery":
                 supplied = _pending_html.pop(task_id, None)
-                rec["_html"] = supplied if supplied else fetch.fetch_page(
-                    page["url"], timeout=settings["scanner"]["timeout"] / 1000)
+                rec["_html"] = supplied if supplied else _fetch_page(page["url"], settings)
             elif name == "Product identification":
                 extracted = fetch.extract_product(rec.get("_html", ""), page["url"])
                 if not extracted["name"] or extracted["name"] == "Unknown product":
@@ -848,7 +917,7 @@ def _run_unified(task_id: str, stop: threading.Event) -> None:
                         # 平台自身的 UI/图标/脚本素材：下载前直接跳过
                         excluded_urls += 1
                         continue
-                    blob = fetch.download_image(url)
+                    blob = _download_image(url, settings)
                     if not blob:
                         failed_images += 1
                         continue

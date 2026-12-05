@@ -224,7 +224,6 @@
     'Tokens let the browser extension submit pages under your account. The plaintext is shown only once at creation.': '浏览器扩展凭 Token 以你的账号送审页面；明文仅在创建时显示一次，请立即复制保存。',
     /* ---- 设置 ---- */
     'Connected': '已连接',
-    'Not tested': '未测试',
     'Settings saved': '设置已保存',
     'Saving…': '保存中…',
     'Testing…': '测试中…',
@@ -238,10 +237,6 @@
     'Optical Character Recognition': '光学字符识别',
     'OCR Provider': 'OCR 服务商',
     'Engine used to extract text from product images.': '用于从商品图片中提取文字的引擎。',
-    'Orchestration': '编排',
-    'Compliance Agent': '合规 Agent',
-    'Endpoint that coordinates scan pipelines.': '协调扫描流水线的端点。',
-    'Endpoint': '端点',
     'Runtime': '运行时',
     'Scanner': '扫描器',
     'Concurrency, retry and request timing controls.': '并发、重试与请求时序控制。',
@@ -585,7 +580,7 @@
     'Text Model (LLM)': '文本模型（LLM）',
     'Vision Model': '视觉模型',
     'OCR Engine': 'OCR 引擎',
-    'Configure the compliance agent, scanner runtime and interface preferences': '配置合规代理、扫描运行时与界面偏好',
+    'Configure scanner runtime and interface preferences': '配置扫描运行参数与界面偏好',
     'Saved — leave blank to keep it': '已保存，留空表示不修改',
     /* ---- 大模型页：同类型多配置 / 模型池 ---- */
     'Model Pool': '模型池',

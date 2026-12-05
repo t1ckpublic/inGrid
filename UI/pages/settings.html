@@ -53,6 +53,16 @@
     th { @apply whitespace-nowrap; }
   }
     </style>
+    <style>
+      /* 扫描器卡片：数值项五等分铺满卡片宽度，规则文本框独立分区 */
+      .scanner-inputs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
+      .scanner-inputs .field { min-width: 0; }
+      .scanner-rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: var(--space-4); align-items: start; margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+      .scanner-rules .textarea { min-height: 7.5rem; resize: vertical; }
+      .scanner-rules .textarea.mono { font-family: var(--font-mono); font-size: 0.82rem; }
+      @media (max-width: 1100px) { .scanner-inputs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+      @media (max-width: 760px) { .scanner-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    </style>
 </head>
 <body class="min-h-screen font-sans antialiased">
   <div class="app">
@@ -90,7 +100,7 @@
       <div class="content">
         <div class="page-head">
           <h1 data-i18n="Settings">Settings</h1>
-          <span data-i18n="Configure the compliance agent, scanner runtime and interface preferences">Configure the compliance agent, scanner runtime and interface preferences</span>
+          <span data-i18n="Configure scanner runtime and interface preferences">Configure scanner runtime and interface preferences</span>
         </div>
         <div class="card">
           <div class="card-head">
@@ -115,38 +125,13 @@
         <div class="card">
           <div class="card-head">
             <div class="stack">
-              <span class="meta" data-i18n="Orchestration">Orchestration</span>
-              <span class="section-title" data-i18n="Compliance Agent">Compliance Agent</span>
-              <span class="subtitle" data-i18n="Endpoint that coordinates scan pipelines.">Endpoint that coordinates scan pipelines.</span>
-            </div>
-            <span id="agent-status"><span class="live-dot"></span><span data-i18n="Not tested">Not tested</span></span>
-          </div>
-          <hr class="hr">
-          <div class="form-grid">
-            <div class="field">
-              <label class="label" for="agent-endpoint" data-i18n="Endpoint">Endpoint</label>
-              <input class="input mono" id="agent-endpoint" type="text" placeholder="https://agent.example.com/scan" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="agent-key" data-i18n="API Key">API Key</label>
-              <input class="input mono" id="agent-key" type="password" placeholder="sk-..." autocomplete="off">
-            </div>
-            <div class="field">
-              <button type="button" class="btn btn-secondary" id="test-agent"><i class="ic" data-lucide="plug-zap"></i> <span data-i18n="Test Connection">Test Connection</span></button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <div class="stack">
               <span class="meta" data-i18n="Runtime">Runtime</span>
               <span class="section-title" data-i18n="Scanner">Scanner</span>
               <span class="subtitle" data-i18n="Concurrency, retry and request timing controls.">Concurrency, retry and request timing controls.</span>
             </div>
           </div>
           <hr class="hr">
-          <div class="form-grid">
+          <div class="scanner-inputs">
             <div class="field">
               <label class="label" for="scanner-timeout" data-i18n="Timeout (ms)">Timeout (ms)</label>
               <input class="input" id="scanner-timeout" type="number" min="1000" step="1000">
@@ -167,14 +152,16 @@
               <label class="label" for="scanner-max-images" data-i18n="Max images per scan">Max images per scan</label>
               <input class="input" id="scanner-max-images" type="number" min="1" max="40">
             </div>
+          </div>
+          <div class="scanner-rules">
             <div class="field">
               <label class="label" for="scanner-exclude-urls" data-i18n="Excluded image URL patterns">Excluded image URL patterns</label>
-              <textarea class="textarea" id="scanner-exclude-urls" rows="3" placeholder="alicdn.com/tps/" data-i18n-ph="One pattern per line; matched as a case-insensitive substring."></textarea>
+              <textarea class="textarea mono" id="scanner-exclude-urls" rows="4" placeholder="alicdn.com/tps/" data-i18n-ph="One pattern per line; matched as a case-insensitive substring."></textarea>
               <span class="hint" data-i18n="Skipped before download — use for platform UI/icons.">Skipped before download — use for platform UI/icons.</span>
             </div>
             <div class="field">
               <label class="label" for="scanner-exclude-keywords" data-i18n="Excluded image text keywords">Excluded image text keywords</label>
-              <textarea class="textarea" id="scanner-exclude-keywords" rows="3" placeholder="中国能效标识" data-i18n-ph="One keyword per line; matched against OCR text and image URL."></textarea>
+              <textarea class="textarea" id="scanner-exclude-keywords" rows="4" placeholder="中国能效标识" data-i18n-ph="One keyword per line; matched against OCR text and image URL."></textarea>
               <span class="hint" data-i18n="Skipped after OCR — use for standard labels; images stay in evidence but are not sent to the model.">Skipped after OCR — use for standard labels; images stay in evidence but are not sent to the model.</span>
             </div>
           </div>

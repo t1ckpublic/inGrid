@@ -54,7 +54,7 @@ def venv_python() -> Path | None:
     return None
 
 
-CORE_MODULES = ("fastapi", "uvicorn", "httpx", "PIL", "multipart", "pypdf", "docx", "ddgs")
+CORE_MODULES = ("fastapi", "uvicorn", "httpx", "PIL", "multipart", "pypdf", "docx", "ddgs", "cryptography", "qrcode")
 
 
 def has_agent_deps(python: Path | str) -> bool:

@@ -1,5 +1,5 @@
 /* inGrid — Settings page controller.
- * 偏好 / Compliance Agent / Scanner / API Token。
+ * 偏好 / Scanner / API Token。
  * 模型配置（LLM / Vision / OCR）已迁至 models.html（Improvement.md §6）；
  * 保存时从缓存带回模型段落，避免覆盖。
  * 自动保存：编辑后防抖保存；离开页面（pagehide）兜底保存。
@@ -25,8 +25,6 @@
   function load() {
     return svc.getSettings().then(function (s) {
       cached = s;
-      el('agent-endpoint').value = s.agent.endpoint || '';
-      el('agent-key').value = s.agent.apiKey || '';
       el('scanner-timeout').value = s.scanner.timeout;
       el('scanner-retry').value = s.scanner.retryCount;
       el('scanner-concurrent').value = s.scanner.concurrentTasks;
@@ -35,21 +33,7 @@
       el('scanner-exclude-urls').value = s.scanner.excludeUrlPatterns || '';
       el('scanner-exclude-keywords').value = s.scanner.excludeTextKeywords || '';
       el('ui-language').value = (s.ui && s.ui.language) || 'en';
-      renderAgentStatus(s.agent.status || 'unknown');
     });
-  }
-
-  function renderAgentStatus(status) {
-    var wrap = el('agent-status');
-    var map = {
-      ok: ['live-dot ok', 'Connected'],
-      connected: ['live-dot ok', 'Connected'],
-      unknown: ['live-dot', 'Not tested'],
-      error: ['live-dot err', 'Failed'],
-      failed: ['live-dot err', 'Failed']
-    };
-    var m = map[status] || ['live-dot', 'Not tested'];
-    wrap.innerHTML = '<span class="' + m[0] + '"></span><span>' + t(m[1]) + '</span>';
   }
 
   function collect() {
@@ -62,7 +46,6 @@
       llmProfiles: base.llmProfiles || { llm: [], vision: [], ocr: [] },
       activeProfile: base.activeProfile || { llm: '', vision: '', ocr: '' },
       modelPool: base.modelPool || { enabled: false },
-      agent: { endpoint: val('agent-endpoint'), apiKey: val('agent-key'), status: 'unknown' },
       scanner: {
         timeout: parseInt(val('scanner-timeout'), 10) || 30000,
         retryCount: parseInt(val('scanner-retry'), 10) || 3,
@@ -117,28 +100,6 @@
     } catch (e) {}
   }
 
-  function testAgent() {
-    var btn = el('test-agent');
-    if (btn.disabled || !ready) return;
-    var config = { endpoint: val('agent-endpoint'), apiKey: val('agent-key') };
-    var orig = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> ' + t('Testing…');
-    svc.testConnection('agent', config).then(function (res) {
-      if (!res) throw new Error(t('Test API returned no result.'));
-      renderAgentStatus(res.ok ? 'connected' : 'failed');
-      var message = (res.ok ? t('Success: ') : t('Failed: ')) + res.message + (res.latencyMs != null ? ' (' + res.latencyMs + 'ms)' : '');
-      ui.toast('Agent: ' + message);
-    }).catch(function (err) {
-      renderAgentStatus('failed');
-      ui.toast(t('Test failed: ') + err.message);
-    }).finally(function () {
-      btn.disabled = false;
-      btn.innerHTML = orig;
-      ui.refreshIcons();
-    });
-  }
-
   function init() {
     ui.setActiveNav('settings');
     load().then(function () {
@@ -146,7 +107,6 @@
     }).catch(function (err) { note(t('Failed to load settings: ') + err.message); });
 
     el('save').addEventListener('click', function () { if (ready) persist(false); });
-    el('test-agent').addEventListener('click', testAgent);
 
     /* 自动保存：任意字段编辑后防抖保存 */
     var content = document.querySelector('.content');
