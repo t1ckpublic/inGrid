@@ -6,15 +6,62 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from .. import db
 
 _MAX_HINTS = 3
 _HINT_CHARS = 500
 
+# 市场别名归一：规则里可能写“欧盟/EU/Europe”，扫描里可能写“EU”，统一成同一 key 再比较
+_MARKET_ALIASES = {
+    "us": "us", "usa": "us", "united states": "us", "美国": "us", "北美": "us",
+    "eu": "eu", "europe": "eu", "european union": "eu", "欧盟": "eu", "欧洲": "eu",
+    "uk": "uk", "united kingdom": "uk", "great britain": "uk", "英国": "uk",
+    "jp": "jp", "japan": "jp", "日本": "jp",
+    "ca": "ca", "canada": "ca", "加拿大": "ca",
+    "au": "au", "australia": "au", "澳大利亚": "au",
+    "mx": "mx", "mexico": "mx", "墨西哥": "mx",
+    "br": "br", "brazil": "br", "巴西": "br",
+    "in": "in", "india": "in", "印度": "in",
+    "sg": "sg", "singapore": "sg", "新加坡": "sg",
+}
+
+# 欧盟国家顶级域名 → EU 市场
+_EU_TLDS = {
+    "de", "fr", "it", "es", "nl", "be", "at", "pl", "se", "ie", "pt", "fi", "dk",
+    "cz", "gr", "ro", "hu", "bg", "hr", "sk", "si", "lt", "lv", "ee", "lu",
+}
+# .com 只能对这些以美国站为主的平台推断为 US，避免把全球站错判成美国
+_US_COM_PLATFORMS = {"Amazon", "eBay", "Walmart", "Temu", "Etsy", "Shopify"}
+
 
 def _norm(value: Any) -> str:
     return str(value or "").strip().lower()
+
+
+def _canonical_market(value: Any) -> str:
+    key = _norm(value)
+    return _MARKET_ALIASES.get(key, key)
+
+
+def infer_market(url: str, platform: str = "") -> str:
+    """从商品链接域名推断市场；无法判断时返回空串（规则的市场条件将不命中）。"""
+    host = (urlsplit(str(url or "")).hostname or "").lower()
+    if not host:
+        return ""
+    tld = host.rsplit(".", 1)[-1]
+    if tld == "uk":
+        return "UK"
+    if tld == "jp":
+        return "JP"
+    if tld in _EU_TLDS:
+        return "EU"
+    if tld in ("ca", "au", "mx", "br", "in"):
+        return tld.upper()
+    if tld == "com" and platform in _US_COM_PLATFORMS:
+        return "US"
+    return ""
 
 
 def rule_matches(rule: dict, context: dict) -> bool:
@@ -23,13 +70,10 @@ def rule_matches(rule: dict, context: dict) -> bool:
     if platforms:
         if _norm(context.get("platform")) not in platforms:
             return False
-    markets = [_norm(m) for m in (rule.get("markets") or [])]
+    markets = {_canonical_market(m) for m in (rule.get("markets") or []) if _canonical_market(m)}
     if markets:
-        platform = _norm(context.get("platform"))
-        haystack = " ".join(
-            _norm(context.get(k)) for k in ("target", "keyword", "productName")
-        )
-        if platform not in markets and not any(m and m in haystack for m in markets):
+        market = _canonical_market(context.get("market"))
+        if not market or market not in markets:
             return False
     categories = [_norm(c) for c in (rule.get("categories") or [])]
     if categories:

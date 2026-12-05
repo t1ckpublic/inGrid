@@ -495,6 +495,7 @@
     'No documents — upload regulations to enable retrieval': '暂无文档 — 上传法规后即可参与检索',
     'Document': '文档',
     'Market': '适用市场',
+    'Market (optional)': '市场（可选）',
     'Dates': '日期',
     'Index status': '索引状态',
     'Chunks': '块数',

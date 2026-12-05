@@ -158,6 +158,7 @@
       '<p class="hint">' + esc(t('Dry-run only: shows which rules / knowledge bases a scan with this context would use. No scan is executed.')) + '</p>' +
       '<div class="rule-form">' +
       '<div class="field"><label class="label">' + esc(t('Platform')) + '</label><input class="input" id="tf-platform" value="' + esc((rule.platforms || [])[0] || '') + '" placeholder="Amazon"></div>' +
+      '<div class="field"><label class="label">' + esc(t('Market')) + '</label><input class="input" id="tf-market" value="' + esc((rule.markets || [])[0] || '') + '" placeholder="US / EU / JP"></div>' +
       '<div class="field"><label class="label">' + esc(t('Language')) + '</label><input class="input" id="tf-language" placeholder="zh / en"></div>' +
       '<div class="field span-2"><label class="label">' + esc(t('Target / product name')) + '</label><input class="input" id="tf-target" placeholder="' + esc(t('e.g. whitening cream, US store')) + '"></div>' +
       '</div>' +
@@ -170,6 +171,7 @@
     mask.querySelector('#tf-run').addEventListener('click', function () {
       var context = {
         platform: mask.querySelector('#tf-platform').value.trim(),
+        market: mask.querySelector('#tf-market').value.trim(),
         language: mask.querySelector('#tf-language').value.trim(),
         target: mask.querySelector('#tf-target').value.trim(),
         productName: mask.querySelector('#tf-target').value.trim()

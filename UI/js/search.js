@@ -213,7 +213,8 @@
     try {
       var task = await scan.createImageScan(state.images.map(function (item) { return item.file; }), {
         productName: el('image-product-name').value.trim(), brand: el('image-brand').value.trim(),
-        description: el('image-description').value.trim(), platform: el('image-platform').value
+        description: el('image-description').value.trim(), platform: el('image-platform').value,
+        market: el('image-market').value.trim()
       });
       task = task && (task.task || task);
       if (!task || !task.id) throw new Error(t('Server did not return a task ID — check the Projects page first to avoid duplicate uploads.'));

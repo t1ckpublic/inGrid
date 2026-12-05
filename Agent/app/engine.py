@@ -138,15 +138,17 @@ def _pause(stop: threading.Event, seconds: float = _STAGE_PAUSE) -> bool:
 # ---------------------------------------------------------------- exact
 
 def create_exact(target: str, html: str | None = None, source: str = "url",
-                 owner_id: str | None = None, settings: dict | None = None) -> dict:
+                 owner_id: str | None = None, settings: dict | None = None,
+                 market: str = "") -> dict:
     """创建精确扫描。html 非空时跳过抓取（浏览器扩展直供页面源码）。"""
     now = db.now_ms()
     # 按 URL 推断平台（扩展直供页面/直接贴商品链接时，报告与审查都要显示真实平台而非 fallback Amazon）
     platform = fetch.platform_name_for(target)
+    market = (market or "").strip() or llm_rules.infer_market(target, platform)
     task = {
         "id": db.uid("SCAN"), "type": "exact", "status": "running",
         "createdAt": now, "startedAt": now, "finishedAt": None,
-        "target": target, "platform": platform, "keyword": None,
+        "target": target, "platform": platform, "market": market, "keyword": None,
         "source": source, "ownerId": owner_id,
         "currentStage": EXACT_STAGES[0], "progress": 0,
         "stages": _new_stages(), "discovery": None,
@@ -168,7 +170,7 @@ def create_exact(target: str, html: str | None = None, source: str = "url",
     # 扫描开始时解析 LLM 输入规则并记录命中快照（Improvement.md 5.2）；
     # 命中的知识库/提示侧重注入任务级设置，历史任务不受后续规则修改影响
     llm_rules.attach_to_task(task, task_settings, {
-        "platform": platform, "target": target,
+        "platform": platform, "market": market, "target": target,
         "productName": product.get("name", ""), "keyword": None,
         "language": _scan_language(task_settings),
     })
@@ -318,12 +320,13 @@ def _run_exact(task_id: str, stop: threading.Event) -> None:
 # ---------------------------------------------------------------- search
 
 def create_search(platform: str, keyword: str,
-                  owner_id: str | None = None, settings: dict | None = None) -> dict:
+                  owner_id: str | None = None, settings: dict | None = None,
+                  market: str = "") -> dict:
     now = db.now_ms()
     task = {
         "id": db.uid("SCAN"), "type": "search", "status": "running",
         "createdAt": now, "startedAt": now, "finishedAt": None,
-        "target": None, "platform": platform, "keyword": keyword,
+        "target": None, "platform": platform, "market": (market or "").strip(), "keyword": keyword,
         "source": "search", "ownerId": owner_id,
         "currentStage": None, "progress": 0, "stages": None,
         "discovery": {
@@ -336,6 +339,7 @@ def create_search(platform: str, keyword: str,
     }
     task_settings = settings if settings is not None else db.get_settings(owner_id)
     llm_rules.attach_to_task(task, task_settings, {"platform": platform, "keyword": keyword,
+                                                  "market": task["market"],
                                                   "language": _scan_language(task_settings)})
     _task_settings[task["id"]] = task_settings
     db.save_record(task, [], [])
@@ -560,7 +564,7 @@ IMAGE_STAGES = ["Image loading", "OCR processing", "Text compliance analysis", "
 
 
 def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", description: str = "", platform: str = "Amazon",
-                  owner_id: str | None = None, settings: dict | None = None) -> dict:
+                  owner_id: str | None = None, settings: dict | None = None, market: str = "") -> dict:
     import shutil
     from .config import IMAGES_DIR
 
@@ -576,7 +580,7 @@ def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", d
         "id": db.uid("SCAN"), "type": "images", "source": "upload", "status": "running",
         "ownerId": owner_id,
         "createdAt": now, "startedAt": now, "finishedAt": None, "target": product["name"],
-        "platform": platform, "keyword": None, "currentStage": IMAGE_STAGES[0], "progress": 0,
+        "platform": platform, "market": (market or "").strip(), "keyword": None, "currentStage": IMAGE_STAGES[0], "progress": 0,
         "stages": [{"name": n, "status": "pending", "startedAt": None, "finishedAt": None} for n in IMAGE_STAGES],
         "products": [product["id"]], "findings": [], "scannedProducts": 0,
         "pendingProducts": 1, "failedProducts": 0, "completedProducts": 0, "findingsCount": 0,
@@ -590,6 +594,7 @@ def create_images(blobs: list[bytes], product_name: str = "", brand: str = "", d
             task_settings = settings if settings is not None else db.get_settings(owner_id)
             llm_rules.attach_to_task(task, task_settings, {
                 "platform": platform, "productName": product_name, "brand": brand, "description": description,
+                "market": task["market"],
                 "language": _scan_language(task_settings),
             })
             _task_settings[task["id"]] = task_settings
@@ -727,7 +732,8 @@ def scan_mode(settings: dict) -> str:
 
 def create_unified(target: str, html: str | None = None,
                    product_name: str = "", brand: str = "", description: str = "",
-                   platform: str = "", owner_id: str | None = None, settings: dict | None = None) -> dict:
+                   platform: str = "", owner_id: str | None = None, settings: dict | None = None,
+                   market: str = "") -> dict:
     """统一扫描：滚动加载后的页面源码直送后端（等价原「页面直送」），不再滚动截图。
 
     后端从页面源码提取商品图片并审查：有视觉模型 → 图片送视觉模型 + OCR 图片文字送语言模型
@@ -736,6 +742,7 @@ def create_unified(target: str, html: str | None = None,
     """
     now = db.now_ms()
     platform = (platform or "").strip() or fetch.platform_name_for(target) or "Amazon"
+    market = (market or "").strip() or llm_rules.infer_market(target, platform)
     task_settings = settings if settings is not None else db.get_settings(owner_id)
     mode = scan_mode(task_settings)
 
@@ -751,7 +758,7 @@ def create_unified(target: str, html: str | None = None,
     task = {
         "id": db.uid("SCAN"), "type": "unified", "source": "extension", "status": "running",
         "ownerId": owner_id, "createdAt": now, "startedAt": now, "finishedAt": None,
-        "target": target, "platform": platform, "keyword": None, "mode": mode,
+        "target": target, "platform": platform, "market": market, "keyword": None, "mode": mode,
         "currentStage": stages[0], "progress": 0,
         "stages": [{"name": n, "status": "pending", "startedAt": None, "finishedAt": None} for n in stages],
         "products": [p["id"] for p in products], "findings": [],
@@ -766,7 +773,7 @@ def create_unified(target: str, html: str | None = None,
                 _pending_html[task["id"]] = html
             llm_rules.attach_to_task(task, task_settings, {
                 "platform": platform, "target": target, "productName": product_name,
-                "brand": brand, "description": description,
+                "brand": brand, "description": description, "market": market,
                 "language": _scan_language(task_settings),
             })
             _task_settings[task["id"]] = task_settings

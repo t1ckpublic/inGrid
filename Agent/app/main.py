@@ -59,11 +59,13 @@ def _startup() -> None:
 
 class ExactScanIn(BaseModel):
     target: str
+    market: str | None = None
 
 
 class SearchScanIn(BaseModel):
     platform: str
     keyword: str
+    market: str | None = None
 
 
 class ReviewIn(BaseModel):
@@ -1572,7 +1574,7 @@ def duplicate_rule(rule_id: str, request: Request, user: dict = UserDep,
 def test_rule(body: RuleTestIn, user: dict = UserDep) -> dict:
     """干跑规则匹配：不执行扫描，直接返回命中的规则、知识库与提示（Improvement.md 5.1）。"""
     context = {k: (body.context or {}).get(k)
-               for k in ("platform", "keyword", "target", "productName", "language")}
+               for k in ("platform", "market", "keyword", "target", "productName", "language")}
     if body.ruleId:
         rule = _owned_rule_or_404(body.ruleId, user)
         if not rule.get("enabled"):
@@ -1627,7 +1629,8 @@ def create_exact_scan(body: ExactScanIn, request: Request, user: dict = UserDep,
     if not body.target or not body.target.strip():
         raise HTTPException(status_code=422, detail="target is required")
     auth.audit(user, "scan.create", target=body.target.strip()[:120], detail={"type": "exact"}, request=request)
-    return engine.create_exact(body.target.strip(), owner_id=user["id"], settings=db.get_settings(user["id"]))
+    return engine.create_exact(body.target.strip(), owner_id=user["id"], settings=db.get_settings(user["id"]),
+                               market=(body.market or "").strip())
 
 
 @app.post("/api/scans/search", status_code=201)
@@ -1638,7 +1641,8 @@ def create_search_scan(body: SearchScanIn, request: Request, user: dict = UserDe
     auth.audit(user, "scan.create", target=body.keyword.strip()[:120],
                detail={"type": "search", "platform": body.platform}, request=request)
     return engine.create_search(body.platform, body.keyword.strip(),
-                                owner_id=user["id"], settings=db.get_settings(user["id"]))
+                                owner_id=user["id"], settings=db.get_settings(user["id"]),
+                                market=(body.market or "").strip())
 
 
 _MAX_PAGE_HTML = 8 * 1024 * 1024  # 扩展直供 HTML 上限 8MB
@@ -1689,19 +1693,20 @@ async def create_image_scan(
     brand: str = Form(""),
     description: str = Form(""),
     platform: str = Form("Amazon"),
+    market: str = Form(""),
     user: dict = UserDep,
     _csrf: None = Depends(auth.require_csrf),
 ) -> dict:
     from starlette.concurrency import run_in_threadpool
 
-    for value, limit, field in ((productName, 200, "productName"), (brand, 200, "brand"), (description, 10_000, "description"), (platform, 80, "platform")):
+    for value, limit, field in ((productName, 200, "productName"), (brand, 200, "brand"), (description, 10_000, "description"), (platform, 80, "platform"), (market, 40, "market")):
         if len(value) > limit:
             raise HTTPException(status_code=422, detail=f"{field} is too long")
     blobs = await run_in_threadpool(_validate_image_uploads, files)
     try:
         task = await run_in_threadpool(
             engine.create_images, blobs, productName.strip(), brand.strip(), description.strip(),
-            platform.strip() or "Amazon", user["id"], db.get_settings(user["id"]),
+            platform.strip() or "Amazon", user["id"], db.get_settings(user["id"]), market.strip(),
         )
         auth.audit(user, "scan.create", target=(productName.strip() or "images")[:120],
                    detail={"type": "images", "count": len(blobs)}, request=request)
@@ -1733,6 +1738,7 @@ async def create_unified_scan(
     brand: str = Form(""),
     description: str = Form(""),
     platform: str = Form(""),
+    market: str = Form(""),
     user: dict = UserDep,
     _csrf: None = Depends(auth.require_csrf),
 ) -> dict:
@@ -1756,7 +1762,8 @@ async def create_unified_scan(
     if not html.strip():
         raise HTTPException(status_code=422, detail="html is required")
     for value, limit, field in ((productName, 200, "productName"), (brand, 200, "brand"),
-                                (description, 10_000, "description"), (platform, 80, "platform")):
+                                (description, 10_000, "description"), (platform, 80, "platform"),
+                                (market, 40, "market")):
         if len(value) > limit:
             raise HTTPException(status_code=422, detail=f"{field} is too long")
     auth.audit(user, "scan.create", target=url[:120], detail={"type": "unified"}, request=request)
@@ -1764,6 +1771,7 @@ async def create_unified_scan(
         return await run_in_threadpool(
             engine.create_unified, url, html, productName.strip(), brand.strip(),
             description.strip(), platform.strip(), user["id"], db.get_settings(user["id"]),
+            market.strip(),
         )
     except HTTPException:
         raise
