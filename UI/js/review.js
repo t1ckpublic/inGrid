@@ -20,7 +20,7 @@
   /* 复核操作可选结论（不含 pending——重新打开走单独按钮） */
   var ACTION_STATUSES = ['confirmed', 'dismissed', 'needs_evidence', 'uncertain', 'fixed'];
 
-  var state = { tab: 'pending', severity: '', platform: '', items: [], focusFinding: '' };
+  var state = { tab: 'pending', severity: '', platform: '', project: '', items: [], view: [], focusFinding: '' };
 
   function init() {
     ui.setActiveNav('review');
@@ -36,7 +36,7 @@
     syncTabs();
     byId('f-severity').value = state.severity;
     var platforms = window.CP.store.PLATFORMS || [];
-    byId('f-platform').innerHTML = '<option value="">' + esc(t('All platforms')) + '</option>' +
+    byId('f-platform').innerHTML = '<option value="" data-i18n="All platforms">' + esc(t('All platforms')) + '</option>' +
       platforms.map(function (p) { return '<option value="' + esc(p) + '">' + esc(p) + '</option>'; }).join('');
 
     byId('review-tabs').addEventListener('click', function (e) {
@@ -48,6 +48,28 @@
     });
     byId('f-severity').addEventListener('change', function () { state.severity = this.value; load(); });
     byId('f-platform').addEventListener('change', function () { state.platform = this.value; load(); });
+    /* 自定义项目下拉：按钮展开菜单，选中后平台筛选禁用 */
+    var project = projectMenu();
+    project.btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = project.menu.hidden;
+      project.menu.hidden = !open;
+      project.btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    project.menu.addEventListener('click', function (e) {
+      var opt = e.target.closest('[data-value]');
+      if (!opt) return;
+      state.project = opt.getAttribute('data-value');
+      byId('f-platform').disabled = !!state.project;
+      closeProjectMenu();
+      render();
+    });
+    document.addEventListener('click', function (e) {
+      if (!project.root.contains(e.target)) closeProjectMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeProjectMenu();
+    });
     load();
   }
 
@@ -97,14 +119,72 @@
     });
   }
 
+  /* ---------------- 项目筛选（自定义下拉，菜单与选择框同宽） ---------------- */
+  function projectMenu() {
+    var root = byId('f-project');
+    return {
+      root: root,
+      btn: root.querySelector('.project-select-btn'),
+      label: root.querySelector('.project-select-label'),
+      menu: root.querySelector('.project-select-menu')
+    };
+  }
+
+  function closeProjectMenu() {
+    var el = projectMenu();
+    el.menu.hidden = true;
+    el.btn.setAttribute('aria-expanded', 'false');
+  }
+
+  /* 按项目（扫描任务）汇总筛选项，并保持当前选中项 */
+  function syncProjects(items) {
+    var seen = {};
+    var list = [];
+    items.forEach(function (e) {
+      if (!e.taskId || seen[e.taskId]) return;
+      seen[e.taskId] = true;
+      list.push({ id: e.taskId, label: e.taskLabel || e.taskId });
+    });
+    list.sort(function (a, b) { return String(a.label).localeCompare(String(b.label), 'zh-Hans-CN'); });
+    if (state.project && !seen[state.project]) state.project = '';
+    byId('f-platform').disabled = !!state.project;
+    var el = projectMenu();
+    var current = null;
+    list.forEach(function (p) { if (p.id === state.project) current = p; });
+    if (current) {
+      el.label.removeAttribute('data-i18n');
+      el.label.textContent = current.label;
+      el.label.title = current.label;
+    } else {
+      el.label.setAttribute('data-i18n', 'All projects');
+      el.label.textContent = t('All projects');
+      el.label.title = '';
+    }
+    el.menu.innerHTML = optionHtml('', t('All projects')) + list.map(function (p) {
+      return optionHtml(p.id, p.label);
+    }).join('');
+  }
+
+  function optionHtml(id, label) {
+    var active = id === state.project;
+    return '<button type="button" role="option" aria-selected="' + (active ? 'true' : 'false') +
+      '" class="project-select-option' + (active ? ' active' : '') + '" data-value="' + esc(id) +
+      (id === '' ? '" data-i18n="All projects' : '') +
+      '" title="' + esc(label) + '">' + esc(label) + '</button>';
+  }
+
   function render() {
-    if (!state.items.length) {
+    syncProjects(state.items);
+    state.view = state.project
+      ? state.items.filter(function (e) { return e.taskId === state.project; })
+      : state.items;
+    if (!state.view.length) {
       byId('review-list').innerHTML = '<div class="empty"><i class="ic ic-lg" data-lucide="check-circle-2"></i><span>' +
-        esc(state.tab === 'pending' ? t('Review queue is clear') : t('No records')) + '</span></div>';
+        esc(state.project ? t('No records') : (state.tab === 'pending' ? t('Review queue is clear') : t('No records'))) + '</span></div>';
       ui.refreshIcons();
       return;
     }
-    byId('review-list').innerHTML = state.items.map(function (entry, i) {
+    byId('review-list').innerHTML = state.view.map(function (entry, i) {
       var f = entry.finding;
       var review = entry.review;
       var fid = esc(f.id || '');
@@ -119,7 +199,6 @@
 
         /* 原始 AI 判断（只读，Improvement.md 3.3 不得覆盖） */
         '<div class="review-ai" style="margin-top:0.6rem">' +
-          '<div class="meta" style="margin-bottom:0.25rem"><i class="ic ic-sm" data-lucide="sparkles"></i> ' + esc(t('Original AI assessment (read-only)')) + '</div>' +
           '<p class="finding-body" style="margin:0">' + esc(f.description || '') + '</p>' +
           (f.evidence ? '<div class="evidence">' + esc(f.evidence) + '</div>' : '') +
           (f.regulation ? '<div class="finding-meta" style="margin-top:0.3rem">' + esc(f.regulation) + '</div>' : '') +
@@ -215,7 +294,6 @@
     }).join('');
     /* 原始 AI 判断与时间一并展示，便于核对"修改前/后"（Improvement.md 3.3） */
     container.innerHTML = '<hr class="hr">' +
-      '<div class="meta" style="margin-bottom:0.4rem">' + esc(t('Full review history (original AI assessment is never modified)')) + '</div>' +
       '<div class="stack" style="gap:0.5rem">' + items + '</div>';
     container.hidden = false;
   }
@@ -226,12 +304,12 @@
     if (!btn) return;
     var act = btn.getAttribute('data-act');
     if (act === 'open') {
-      var entry = state.items[Number(btn.getAttribute('data-i'))];
+      var entry = state.view[Number(btn.getAttribute('data-i'))];
       var container = btn.closest('.review-item').querySelector('.review-editor');
       if (!container.hidden) { container.hidden = true; return; }
       openEditor(container, entry);
     } else if (act === 'history') {
-      var entry2 = state.items[Number(btn.getAttribute('data-i'))];
+      var entry2 = state.view[Number(btn.getAttribute('data-i'))];
       toggleHistory(btn.closest('.review-item').querySelector('.review-history'), entry2);
     } else if (act === 'reopen') {
       /* 重新打开：状态回 pending，历史留痕（Improvement.md 3.2） */

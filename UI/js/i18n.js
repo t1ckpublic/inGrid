@@ -450,8 +450,8 @@
     'Fixed': '已处理',
     'All findings': '全部发现',
     'All severities': '全部等级',
+    'All projects': '全部项目',
     'Review queue is clear': '复核队列已清空',
-    'Original AI assessment (read-only)': '原始 AI 判断（只读，不可修改）',
     'Reviewer': '复核人',
     'Review now': '立即复核',
     'Edit review': '修改复核',
@@ -470,7 +470,6 @@
     'initial submission': '首次提交',
     'created': '创建',
     'updated': '更新',
-    'Full review history (original AI assessment is never modified)': '完整复核历史（原始 AI 判断永不被修改）',
     /* ---- 法规知识库页 ---- */
     'Upload regulation documents for RAG retrieval in scans': '上传法规文档，供扫描流程 RAG 检索引用',
     'Knowledge bases': '知识库',

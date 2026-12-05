@@ -63,6 +63,21 @@
       .conclusion-opts input { accent-color: var(--primary); }
       .review-filters { display: flex; gap: 0.5rem; flex-wrap: nowrap; align-items: center; min-width: 0; }
       .review-filters select { max-width: 11rem; min-width: 0; }
+      .review-filters select:disabled { opacity: 0.5; cursor: not-allowed; }
+      /* 项目筛选：自定义下拉，展开列表与选择框严格同宽，超长名称省略号截断 */
+      .project-select { position: relative; flex: 0 0 18rem; width: 18rem; max-width: 18rem; }
+      .project-select-btn { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; width: 100%; cursor: pointer; font-family: inherit; font-size: 0.9rem; text-align: left; }
+      .project-select-btn[aria-expanded="true"] { border-color: var(--ring); }
+      /* 展开时高亮；鼠标点击收起后不保留高亮（与原生下拉一致） */
+      .project-select-btn:focus:not(:focus-visible):not([aria-expanded="true"]) { border-color: var(--border); }
+      /* 箭头与原生下拉的雪佛龙保持一致（尺寸、颜色） */
+      .project-select-btn .ic { width: 1rem; height: 1rem; color: #888f98; }
+      .project-select-label { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .project-select-menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30; max-height: 16rem; overflow-y: auto; padding: 0.25rem; border: 1px solid var(--color-border); border-radius: calc(var(--radius) * 0.68); background: var(--card); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); }
+      .project-select-menu[hidden] { display: none; }
+      .project-select-option { display: block; width: 100%; border: 0; background: transparent; color: inherit; font-family: inherit; font-size: 0.82rem; text-align: left; padding: 0.35rem 0.5rem; border-radius: calc(var(--radius) * 0.45); cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .project-select-option:hover { background: var(--muted); }
+      .project-select-option.active { background: color-mix(in srgb, var(--primary) 12%, var(--background)); }
       .tag-input-hint { font-size: 0.72rem; color: var(--color-text-muted); }
       /* 复核编辑器：字段/输入框组之间留出间距，避免标题与输入框贴在一起 */
       .review-editor { display: grid; gap: var(--space-4); }
@@ -126,6 +141,13 @@
               <button type="button" data-tab="all" data-i18n="All findings">All findings</button>
             </div>
             <div class="review-filters">
+              <div class="project-select" id="f-project" aria-label="Filter by project">
+                <button type="button" class="input input-sm project-select-btn" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="project-select-label" data-i18n="All projects">All projects</span>
+                  <i class="ic ic-sm" data-lucide="chevron-down"></i>
+                </button>
+                <div class="project-select-menu" role="listbox" hidden></div>
+              </div>
               <select class="input input-sm" id="f-severity">
                 <option value="" data-i18n="All severities">All severities</option>
                 <option value="Critical">Critical</option>
