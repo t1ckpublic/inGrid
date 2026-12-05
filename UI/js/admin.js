@@ -131,8 +131,8 @@
         err.classList.remove('hidden');
         return;
       }
-      if (password.length < 8) {
-        err.textContent = t('Password must be at least 8 characters');
+      if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+        err.textContent = t('Password must be at least 8 characters with letters and digits');
         err.classList.remove('hidden');
         return;
       }

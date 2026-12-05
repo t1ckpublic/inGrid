@@ -34,23 +34,38 @@
     if (res.ok) window.location.replace(nextUrl());
   }).catch(function () {});
 
+  var totpField = document.getElementById('totp-field');
+  var totpInput = document.getElementById('totp');
+  var needTotp = false;
+
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     error.classList.add('hidden');
     submit.disabled = true;
+    var body = {
+      username: document.getElementById('username').value.trim(),
+      password: document.getElementById('password').value
+    };
+    if (needTotp) body.totp = totpInput.value.trim();
     fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({
-        username: document.getElementById('username').value.trim(),
-        password: document.getElementById('password').value
-      })
+      body: JSON.stringify(body)
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) {
           error.textContent = typeof data.detail === 'string' ? data.detail : t('Sign-in failed, please try again');
           error.classList.remove('hidden');
           submit.disabled = false;
+          return;
+        }
+        if (data.requireTotp) {
+          needTotp = true;
+          totpField.classList.remove('hidden');
+          error.textContent = t('Two-factor code required');
+          error.classList.remove('hidden');
+          submit.disabled = false;
+          totpInput.focus();
           return;
         }
         window.location.replace(nextUrl());
