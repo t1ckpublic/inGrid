@@ -570,4 +570,4 @@ node UI/tests/image-review.test.js   # 当前有 1 项旧文案断言待同步
 
 ## License
 
-`Agent/` 采用 [Apache License 2.0](Agent/LICENSE)。根目录、`UI/`、`extension/` 尚未放置独立 LICENSE；正式分发前应统一许可证与 NOTICE 范围。
+根目录及 `UI/`、`extension/` 采用 [MIT License](LICENSE)；`Agent/` 采用 [Apache License 2.0](Agent/LICENSE)。分发时请分别保留对应的许可证与版权声明。
